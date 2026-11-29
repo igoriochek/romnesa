@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CrudController;
 use App\Http\Controllers\Api\HistoryController;
 use App\Http\Controllers\Api\IntermediateController;
+use App\Http\Controllers\Api\JournalController;
 use App\Http\Controllers\Api\MaterialBatchController;
 use App\Http\Controllers\Api\MovementController;
 use App\Http\Controllers\Api\OutflowController;
@@ -171,6 +172,18 @@ Route::get('pragma/companies', [PragmaController::class, 'companiesInfo']);
 Route::post('pragma/companies/import', [PragmaController::class, 'importCompanies'])->middleware('throttle:60,1,pragma-import');
 Route::post('pragma/companies/match', [PragmaController::class, 'matchCompanies']);
 Route::put('pragma/price', [PragmaController::class, 'setPrice']);
+
+// ---- Maisto saugos (RVASVT) žurnalai ----
+Route::get('journals', [JournalController::class, 'index']);
+Route::put('journals/{id}', [JournalController::class, 'update']);
+Route::post('journals/{id}/items', [JournalController::class, 'storeItem']);
+Route::put('journal-items/{id}', [JournalController::class, 'updateItem']);
+Route::delete('journal-items/{id}', [JournalController::class, 'destroyItem']);
+Route::get('journal-entries', [JournalController::class, 'entries']);
+Route::post('journal-entries', [JournalController::class, 'store']);
+Route::post('journal-entries/{id}/lock', [JournalController::class, 'lock']);
+Route::delete('journal-entries/{id}', [JournalController::class, 'destroy']);
+Route::get('storage-conditions', [JournalController::class, 'storageConditions']);
 
 // ---- Žaliavų nurašymo aktai ----
 Route::get('writeoff-acts', [WriteoffActController::class, 'index']);

@@ -17,6 +17,7 @@ import WriteoffActsPage from './pages/WriteoffActsPage'
 import PayrollPage from './pages/PayrollPage'
 import TripSheetsPage from './pages/TripSheetsPage'
 import PragmaPage from './pages/PragmaPage'
+import JournalsPage from './pages/JournalsPage'
 import ChangePasswordForm from './pages/ChangePasswordForm'
 import { Dropdown, type IconName } from './ui'
 
@@ -34,6 +35,7 @@ const TABS = [
   { id: 'payroll', label: 'Darbo užmokestis' },
   { id: 'trips', label: 'Kelionės lapai' },
   { id: 'bank', label: 'Pragma' },
+  { id: 'journals', label: 'Žurnalai' },
   { id: 'history', label: 'Istorija' },
   { id: 'classifiers', label: 'Klasifikatoriai' },
 ] as const
@@ -150,7 +152,7 @@ function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
             <button
               key={t.id}
               onClick={() => { setTab(t.id); setReportReq(null) }}
-              className={`border-b-[3px] px-4 py-3 text-[15px] whitespace-nowrap transition-colors ${
+              className={`border-b-[3px] px-3 py-3 text-[15px] whitespace-nowrap transition-colors ${
                 tab === t.id
                   ? 'border-amber-800 bg-amber-100/70 font-semibold text-stone-900'
                   : 'border-transparent text-stone-700 hover:bg-stone-50 hover:text-stone-900'
@@ -189,6 +191,7 @@ function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
         {tab === 'payroll' && <PayrollPage />}
         {tab === 'trips' && <TripSheetsPage />}
         {tab === 'bank' && <PragmaPage />}
+        {tab === 'journals' && <JournalsPage />}
         {tab === 'history' && <HistoryPage />}
         {tab === 'classifiers' && <ClassifiersPage />}
       </main>

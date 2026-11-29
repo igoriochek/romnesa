@@ -1005,3 +1005,71 @@ export const getIntermediateDistributions = (params: { from?: string; to?: strin
 export const saveIntermediateDistribution = (data: IntermediateDistributionInput) => api.post<IntermediateDistribution>('/intermediate/distributions', data)
 export const lockIntermediateDistribution = (id: number) => api.post<IntermediateDistribution>(`/intermediate/distributions/${id}/lock`)
 export const deleteIntermediateDistribution = (id: number) => api.delete(`/intermediate/distributions/${id}`)
+
+// ---------- Maisto saugos (RVASVT) žurnalai ----------
+export type JournalKind = 'temperature' | 'checklist' | 'log'
+export interface JournalField { key: string; label: string; type: 'text' | 'number' | 'select'; options?: string[] }
+export interface JournalItem { id: number; journal_id: number; section: string | null; name: string; frequency: string | null; qty: number | null; sort_order: number }
+export interface Journal {
+  id: number
+  code: string
+  name: string
+  cech: 'sakociai' | 'kulinarija'
+  procedure: string
+  kind: JournalKind
+  frequency: string | null
+  location: string | null
+  temp_min: number | null
+  temp_max: number | null
+  humidity_max: number | null
+  fields: JournalField[] | null
+  results: string[] | null
+  notes: string | null
+  is_active: boolean
+  items: JournalItem[]
+  period_entries: number
+  period_deviations: number
+  last_entry_date: string | null
+}
+export interface JournalEntry {
+  id: number
+  journal_id: number
+  entry_date: string
+  entry_time: string | null
+  journal_item_id: number | null
+  temperature: number | null
+  humidity: number | null
+  result: string | null
+  qty: number | null
+  data: Record<string, string | null> | null
+  responsible: string | null
+  notes: string | null
+  is_deviation: boolean
+  is_locked: boolean
+  journal?: Pick<Journal, 'id' | 'code' | 'name' | 'cech' | 'kind' | 'temp_min' | 'temp_max' | 'humidity_max'>
+  item?: Pick<JournalItem, 'id' | 'section' | 'name' | 'qty'> | null
+}
+export interface JournalEntryInput {
+  journal_id: number
+  entry_date: string
+  entry_time?: string | null
+  temperature?: number | null
+  humidity?: number | null
+  result?: string | null
+  data?: Record<string, string> | null
+  responsible: string
+  notes?: string | null
+  items?: { journal_item_id: number; result?: string | null; qty?: number | null; notes?: string | null }[]
+}
+export interface StorageCondition { id: number; product_group: string; temperature: string | null; humidity: string | null; other: string | null }
+export const getJournals = (params: { from: string; to: string }) => api.get<Journal[]>('/journals', { params })
+export const updateJournal = (id: number, data: Partial<Pick<Journal, 'name' | 'frequency' | 'location' | 'temp_min' | 'temp_max' | 'humidity_max' | 'notes' | 'is_active'>>) => api.put<Journal>(`/journals/${id}`, data)
+export const addJournalItem = (journalId: number, data: { section: string | null; name: string; frequency: string | null; qty: number | null }) => api.post<JournalItem>(`/journals/${journalId}/items`, data)
+export const updateJournalItem = (id: number, data: Partial<Pick<JournalItem, 'section' | 'name' | 'frequency' | 'qty'>>) => api.put<JournalItem>(`/journal-items/${id}`, data)
+export const deleteJournalItem = (id: number) => api.delete(`/journal-items/${id}`)
+export const getJournalEntries = (params: { journal_id?: number; cech?: string; from?: string; to?: string; item_id?: number; responsible?: string; deviations?: 0 | 1; q?: string }) =>
+  api.get<JournalEntry[]>('/journal-entries', { params })
+export const saveJournalEntry = (data: JournalEntryInput) => api.post<JournalEntry[]>('/journal-entries', data)
+export const lockJournalEntry = (id: number) => api.post<JournalEntry>(`/journal-entries/${id}/lock`)
+export const deleteJournalEntry = (id: number) => api.delete(`/journal-entries/${id}`)
+export const getStorageConditions = () => api.get<StorageCondition[]>('/storage-conditions')
