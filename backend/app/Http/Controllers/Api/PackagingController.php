@@ -123,6 +123,7 @@ class PackagingController extends Controller
 
             return [
                 'packaging_material_id' => $m->id,
+                'code'          => $m->code,
                 'name'          => $m->name,
                 'unit'          => $m->unit,
                 'is_active'     => $m->is_active,

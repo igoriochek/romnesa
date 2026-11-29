@@ -138,6 +138,54 @@ class MaterialStockService
     }
 
     /**
+     * Laikotarpio partijos: gautos iki laikotarpio pabaigos ir galiojusios bent jo pradžioje.
+     * Naudojama mėnesio suderinimui, kai gamyba suvedama apibendrintai (ne tą dieną, kai kepta).
+     */
+    private function periodBatches(int $rawMaterialId, string $from, string $to, bool $lock = false)
+    {
+        return MaterialBatch::where('raw_material_id', $rawMaterialId)
+            ->where('received_date', '<=', $to)
+            ->where('expiry_date', '>=', $from)
+            ->orderBy('expiry_date')->orderBy('received_date')->orderBy('id')
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->get();
+    }
+
+    /** Laikotarpio partijų likučių suma, kg. */
+    public function periodAvailable(int $rawMaterialId, string $from, string $to): float
+    {
+        return round($this->periodBatches($rawMaterialId, $from, $to)->sum(fn ($b) => max(0, $this->batchBalance($b))), 3);
+    }
+
+    /**
+     * Paskirstymas iš laikotarpio partijų (pirmiausia anksčiausiai baigiančios galioti).
+     *
+     * @return array<int, array{batch_id: int|null, qty_kg: float}>
+     */
+    public function allocatePeriod(int $rawMaterialId, float $qtyKg, string $from, string $to): array
+    {
+        $allocations = [];
+        $remaining = round($qtyKg, 3);
+        foreach ($this->periodBatches($rawMaterialId, $from, $to, lock: true) as $batch) {
+            if ($remaining <= 0) {
+                break;
+            }
+            $available = $this->batchBalance($batch);
+            if ($available <= 0) {
+                continue;
+            }
+            $take = round(min($available, $remaining), 3);
+            $allocations[] = ['batch_id' => $batch->id, 'qty_kg' => $take];
+            $remaining = round($remaining - $take, 3);
+        }
+        if ($remaining > 0) {
+            $allocations[] = ['batch_id' => null, 'qty_kg' => $remaining];
+        }
+
+        return $allocations;
+    }
+
+    /**
      * Rankiniu būdu (vartotojo pakeistame plane) parinktos partijos: tikrinama, kad partija
      * tinkama tai dienai, priklauso žaliavai ir jos likutis pakankamas. Bendras kiekis negali viršyti poreikio;
      * kas lieka nepaskirstyta - TRŪKSTA eilutė (kaip ir FIFO).

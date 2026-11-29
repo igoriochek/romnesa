@@ -5,6 +5,7 @@ import {
   type LWeek, type PackedProduct, type ProductMovement, type Shop, type Warehouse,
 } from '../api'
 import { Badge, Card, Err, Field, Table, btnCls, fmtDate, fmtKg, inputCls, todayIso } from '../ui'
+import IntermediateCard from './IntermediateCard'
 
 const TYPES: Record<ProductMovement['movement_type'], string> = {
   pack_in: 'Fasavimo papildymas',
@@ -164,7 +165,7 @@ export default function MovementsPage() {
             <Field label="Parduotuvė">
               <select className={inputCls} value={f.shop_id} onChange={(e) => set('shop_id', e.target.value)} required>
                 <option value="">— pasirinkite —</option>
-                {shops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {shops.map((s) => <option key={s.id} value={s.id}>{s.name}{s.is_intermediate ? ' (tarpinis sandėlis)' : ''}</option>)}
               </select>
             </Field>
           )}
@@ -173,6 +174,8 @@ export default function MovementsPage() {
           <Err msg={err} />
         </form>
       </Card>
+
+      <IntermediateCard shops={shops} packed={packed} refreshKey={rows.length + (rows[0]?.id ?? 0)} />
     </div>
   )
 }

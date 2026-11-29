@@ -10,6 +10,7 @@ class Shop extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'is_intermediate' => 'boolean',
     ];
 
     public function shipments()

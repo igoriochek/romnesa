@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\BakingPosition;
 use App\Models\Production;
 use App\Models\WorkEntry;
 use App\Models\Worker;
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Darbo užmokesčio (DU) apskaita pagal „Šakočių DU" ir „Kulinarinio cecho DU" aprašus.
+ * Darbo užmokesčio (DU) apskaita pagal „Šakočių DU" ir „Kulinarinio ceho DU" aprašus.
  *  - darbuotojai, darbai (operacijos) su apmokėjimo pagrindu: valandos arba kiekis;
  *  - įkainiai su galiojimo datomis (bendri arba konkrečiam darbuotojui);
  *  - darbo lapų įrašai: suma = valandos × tarifas arba įskaitytas kiekis × įkainis;
@@ -24,6 +25,8 @@ use Illuminate\Validation\ValidationException;
 class PayrollController extends Controller
 {
     private const WORKSHOPS = 'sakociai,kulinarija';
+
+    private const WITH = ['worker', 'operation', 'productionProduct', 'bakingPosition', 'lWeek'];
 
     // ---------- Darbuotojai ----------
 
@@ -117,6 +120,62 @@ class PayrollController extends Controller
         ]);
     }
 
+    // ---------- Kepimo pozicijos (šakočio rūšis + svoris) ----------
+
+    public function positions()
+    {
+        return BakingPosition::with(['productionProduct', 'operation'])->orderBy('sort_order')->orderBy('name')->get();
+    }
+
+    public function storePosition(Request $request)
+    {
+        $d = $this->positionData($request);
+        $d['sort_order'] = (int) BakingPosition::max('sort_order') + 1;
+
+        return response()->json(BakingPosition::create($d)->load(['productionProduct', 'operation']), 201);
+    }
+
+    public function updatePosition(Request $request, int $id)
+    {
+        $p = BakingPosition::findOrFail($id);
+        $p->update($this->positionData($request, $id));
+
+        return $p->load(['productionProduct', 'operation']);
+    }
+
+    public function destroyPosition(int $id)
+    {
+        $p = BakingPosition::findOrFail($id);
+        if (WorkEntry::where('baking_position_id', $id)->exists()) {
+            return response()->json(['message' => 'Pozicija jau naudojama darbo lapuose – vietoj trynimo pažymėkite ją neaktyvia.'], 422);
+        }
+        $p->delete();
+
+        return response()->noContent();
+    }
+
+    private function positionData(Request $request, ?int $id = null): array
+    {
+        $d = $request->validate([
+            'production_product_id' => 'required|exists:production_products,id',
+            'work_operation_id'     => 'required|exists:work_operations,id',
+            'name'                  => 'required|string|max:100',
+            'unit_kg'               => 'nullable|numeric|gt:0|max:1000',
+            'is_active'             => 'boolean',
+        ]);
+        $op = WorkOperation::find($d['work_operation_id']);
+        if ($op->stage !== 'baking' || $op->pay_basis !== 'qty') {
+            throw ValidationException::withMessages(['work_operation_id' => 'Pasirinkite kepimo darbą, apmokamą pagal kiekį.']);
+        }
+        $dup = BakingPosition::where('production_product_id', $d['production_product_id'])->where('name', $d['name'])
+            ->when($id, fn ($q) => $q->where('id', '!=', $id))->exists();
+        if ($dup) {
+            throw ValidationException::withMessages(['name' => 'Tokia pozicija šiai rūšiai jau yra.']);
+        }
+
+        return $d;
+    }
+
     // ---------- Įkainiai ----------
 
     public function rates()
@@ -208,7 +267,7 @@ class PayrollController extends Controller
 
     private function query(array $f)
     {
-        return WorkEntry::with(['worker', 'operation', 'productionProduct', 'lWeek'])
+        return WorkEntry::with(self::WITH)
             ->when($f['from'] ?? null, fn ($q, $d) => $q->where('work_date', '>=', $d))
             ->when($f['to'] ?? null, fn ($q, $d) => $q->where('work_date', '<=', $d))
             ->when($f['worker_id'] ?? null, fn ($q, $id) => $q->where('worker_id', $id))
@@ -295,7 +354,7 @@ class PayrollController extends Controller
         $e = new WorkEntry(['created_by_id' => $request->user()?->id]);
         $e->fill($this->entryData($request))->save();
 
-        return response()->json($this->computed(collect([$e->load(['worker', 'operation', 'productionProduct', 'lWeek'])]))->first(), 201);
+        return response()->json($this->computed(collect([$e->load(self::WITH)]))->first(), 201);
     }
 
     public function updateEntry(Request $request, int $id)
@@ -306,7 +365,86 @@ class PayrollController extends Controller
         }
         $e->update($this->entryData($request));
 
-        return $this->computed(collect([$e->load(['worker', 'operation', 'productionProduct', 'lWeek'])]))->first();
+        return $this->computed(collect([$e->load(self::WITH)]))->first();
+    }
+
+    /**
+     * Šakočių kepimo lapas: viena antraštė (darbuotojas, data, pamaina) ir kelios eilutės
+     * (pozicija, iškepta vnt., kg, iš jų brokas). Kiekviena eilutė saugoma atskiru darbo įrašu,
+     * kad įkainis, patvirtinimas ir suvestinė veiktų kaip ir kitiems darbams.
+     * replace_ids - taisomo lapo įrašai: neišlikusios eilutės ištrinamos.
+     */
+    public function saveBakingSheet(Request $request)
+    {
+        $d = $request->validate([
+            'work_date'                  => 'required|date',
+            'worker_id'                  => 'required|exists:workers,id',
+            'shift'                      => 'required|string|max:20',
+            'notes'                      => 'nullable|string|max:255',
+            'replace_ids'                => 'array|max:50',
+            'replace_ids.*'              => 'integer',
+            'lines'                      => 'required|array|min:1|max:30',
+            'lines.*.id'                 => 'nullable|integer',
+            'lines.*.baking_position_id' => 'required|exists:baking_positions,id',
+            'lines.*.pcs'                => 'required|integer|min:1|max:1000000',
+            'lines.*.qty'                => 'nullable|numeric|gt:0|max:1000000',
+            'lines.*.defect_kg'          => 'nullable|numeric|min:0|max:1000000',
+        ], [
+            'shift.required'                    => 'Pasirinkite pamainą.',
+            'lines.required'                    => 'Įveskite bent vieną eilutę.',
+            'lines.*.baking_position_id.required' => 'Pasirinkite šakočio rūšį.',
+            'lines.*.pcs.required'              => 'Įveskite iškeptų vienetų skaičių.',
+        ]);
+        $positions = BakingPosition::with('operation')->whereIn('id', collect($d['lines'])->pluck('baking_position_id'))->get()->keyBy('id');
+
+        $lines = [];
+        foreach ($d['lines'] as $i => $l) {
+            $pos = $positions[$l['baking_position_id']];
+            if ($pos->operation->stage !== 'baking' || $pos->operation->pay_basis !== 'qty') {
+                throw ValidationException::withMessages(["lines.$i.baking_position_id" => "Pozicija „{$pos->name}“ susieta ne su kepimo darbu."]);
+            }
+            $kg = isset($l['qty']) ? (float) $l['qty'] : ($pos->unit_kg ? round($l['pcs'] * $pos->unit_kg, 3) : null);
+            if (! $kg) {
+                throw ValidationException::withMessages(["lines.$i.qty" => ($i + 1).' eilutė: įveskite kiekį kg.']);
+            }
+            if (($l['defect_kg'] ?? 0) > $kg) {
+                throw ValidationException::withMessages(["lines.$i.defect_kg" => ($i + 1).' eilutė: brokas negali būti didesnis už visą iškeptą kiekį.']);
+            }
+            $lines[] = [$l, $pos, $kg];
+        }
+
+        $ids = collect($d['replace_ids'] ?? [])->merge(collect($d['lines'])->pluck('id')->filter())->unique();
+        $existing = WorkEntry::with('operation')->whereIn('id', $ids)->get()->keyBy('id');
+        if ($existing->count() !== $ids->count()) {
+            return response()->json(['message' => 'Dalis taisomų įrašų nebeegzistuoja – atnaujinkite puslapį.'], 409);
+        }
+        if ($existing->contains(fn ($e) => $e->is_locked)) {
+            return response()->json(['message' => 'Dalis lapo įrašų jau patvirtinti – pirma atšaukite patvirtinimą.'], 423);
+        }
+        if ($existing->contains(fn ($e) => $e->operation->stage !== 'baking')) {
+            return response()->json(['message' => 'Taisomi įrašai nėra kepimo įrašai.'], 422);
+        }
+
+        $saved = DB::transaction(function () use ($d, $lines, $existing, $request) {
+            $keep = collect($lines)->pluck('0.id')->filter();
+            $existing->reject(fn ($e) => $keep->contains($e->id))->each->delete();
+
+            return collect($lines)->map(function ($x) use ($d, $existing, $request) {
+                [$l, $pos, $kg] = $x;
+                $e = $existing->get($l['id'] ?? 0) ?? new WorkEntry(['created_by_id' => $request->user()?->id]);
+                $details = array_filter(['pcs' => (int) $l['pcs'], 'defect_kg' => isset($l['defect_kg']) && $l['defect_kg'] > 0 ? (float) $l['defect_kg'] : null], fn ($v) => $v !== null);
+                $e->fill([
+                    'work_date' => $d['work_date'], 'worker_id' => $d['worker_id'], 'shift' => $d['shift'], 'notes' => $d['notes'] ?? null,
+                    'work_operation_id' => $pos->work_operation_id, 'production_product_id' => $pos->production_product_id,
+                    'baking_position_id' => $pos->id, 'l_week_id' => $e->l_week_id,
+                    'qty' => $kg, 'hours' => $e->hours, 'details' => $details,
+                ])->save();
+
+                return $e->id;
+            });
+        });
+
+        return $this->computed(WorkEntry::with(self::WITH)->whereIn('id', $saved)->get());
     }
 
     public function destroyEntry(int $id)
@@ -352,6 +490,7 @@ class PayrollController extends Controller
             'details.document'      => 'nullable|string|max:50',
             'details.destination'   => 'nullable|string|max:150',
             'details.defect_kg'     => 'nullable|numeric|min:0|max:1000000',
+            'details.pcs'           => 'nullable|integer|min:0|max:1000000',
         ]);
         $op = WorkOperation::findOrFail($d['work_operation_id']);
         $det = $d['details'] ?? [];
@@ -417,7 +556,7 @@ class PayrollController extends Controller
         $e = WorkEntry::with('operation')->findOrFail($id);
         $this->setApproved($e, ! $e->is_locked, $request->user()?->id);
 
-        return $this->computed(collect([$e->load(['worker', 'operation', 'productionProduct', 'lWeek'])]))->first();
+        return $this->computed(collect([$e->load(self::WITH)]))->first();
     }
 
     /** Laikotarpio patvirtinimas: patvirtinami visi įrašai, kurie turi įkainį ir neturi įspėjimų. */

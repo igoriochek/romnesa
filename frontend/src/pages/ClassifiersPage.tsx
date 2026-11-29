@@ -7,6 +7,7 @@ import {
 import { EditableTable, type EditCol } from '../editable'
 import { Badge, Card, Err, Field, Icon, addBtnCls, btnCls, inputCls, type IconName } from '../ui'
 import RecipesCard from './RecipesCard'
+import { PACKAGING_CATALOG } from '../packagingCatalog'
 
 type Draft = Record<string, string>
 const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')))
@@ -104,33 +105,26 @@ export default function ClassifiersPage() {
             cols={[
               { key: 'code', label: 'Kodas', width: 'w-28', placeholder: 'pvz. Mil', value: (r) => str(r.code) },
               nameCol('Nauja žaliava…'),
+              { key: 'pragma_code', label: 'Pragmos Nom. Nr.', width: 'w-32', placeholder: 'pvz. 1475', value: (r) => str(r.pragma_code) },
               { key: 'requires_batch', label: 'Partijos naudojimas', width: 'w-44', type: 'select',
                 options: [{ value: '1', label: 'Su partija' }, { value: '0', label: 'Be partijos' }],
                 value: (r) => (r.requires_batch ? '1' : '0') },
             ]}
-            payload={(d) => ({ code: d.code.trim() || null, name: d.name.trim(), requires_batch: d.requires_batch === '1' })}
+            payload={(d) => ({ code: d.code.trim() || null, name: d.name.trim(), pragma_code: d.pragma_code.trim() || null, requires_batch: d.requires_batch === '1' })}
           />
 
           <ClassifierCard<Shop>
             resource="shops" title="Parduotuvės" icon="truck" addLabel="Pridėti parduotuvę"
             rows={shops} setRows={setShops} reload={load}
-            cols={[nameCol('Nauja parduotuvė…')]}
-            payload={(d) => ({ name: d.name.trim() })}
+            cols={[
+              nameCol('Nauja parduotuvė…'),
+              { key: 'is_intermediate', label: 'Tipas', width: 'w-44', type: 'select',
+                options: [{ value: '0', label: 'Pirkėjas' }, { value: '1', label: 'Tarpinis sandėlis' }],
+                value: (r) => (r.is_intermediate ? '1' : '0') },
+            ]}
+            payload={(d) => ({ name: d.name.trim(), is_intermediate: d.is_intermediate === '1' })}
           />
 
-          <ClassifierCard<PackagingMaterial>
-            resource="packaging-materials" title="Pakavimo medžiagos" icon="box" addLabel="Pridėti medžiagą"
-            rows={packaging} setRows={setPackaging} reload={load}
-            cols={[
-              nameCol('Nauja pakavimo medžiaga…'),
-              { key: 'unit', label: 'Matas', width: 'w-28', type: 'select',
-                options: [{ value: 'vnt', label: 'vnt.' }, { value: 'm', label: 'm' }, { value: 'kg', label: 'kg' }], value: (r) => r.unit },
-              { key: 'kind', label: 'Rūšis', width: 'w-44', type: 'select',
-                options: [{ value: 'item', label: 'Prekinė pakuotė' }, { value: 'box', label: 'Transportinė dėžė' }, { value: 'overlay', label: 'Perdengimas' }], value: (r) => r.kind ?? 'item' },
-              { key: 'pack_qty', label: 'Pakuotėje', width: 'w-24', type: 'number', step: '0.001', placeholder: 'pvz. 200', value: (r) => (r.pack_qty == null ? '' : String(r.pack_qty)) },
-            ]}
-            payload={(d) => ({ name: d.name.trim(), unit: d.unit, kind: d.kind || 'item', pack_qty: d.pack_qty === '' ? null : +d.pack_qty })}
-          />
         </div>
 
         <div className="grid gap-6">
@@ -177,6 +171,24 @@ export default function ClassifiersPage() {
           </Card>
         </div>
       </div>
+
+      <ClassifierCard<PackagingMaterial>
+        resource="packaging-materials" title="Pakavimo medžiagos" icon="box" addLabel="Pridėti medžiagą"
+        rows={packaging} setRows={setPackaging} reload={load}
+        cols={[
+          { key: 'code', label: 'Nom. Nr.', width: 'w-24', placeholder: 'pvz. 13377', value: (r) => str(r.code),
+            list: PACKAGING_CATALOG.map((x) => ({ value: x.code, label: `${x.name} (${x.group})` })),
+            // pasirinkus numerį iš buhalterijos sąrašo tuščias pavadinimas užpildomas
+            fill: (v, d) => { const hit = PACKAGING_CATALOG.find((x) => x.code === v.trim()); return hit && !d.name.trim() ? { ...d, name: hit.name } : d } },
+          nameCol('Nauja pakavimo medžiaga…'),
+          { key: 'unit', label: 'Matas', width: 'w-20', type: 'select',
+            options: [{ value: 'vnt', label: 'vnt.' }, { value: 'm', label: 'm' }, { value: 'kg', label: 'kg' }], value: (r) => r.unit },
+          { key: 'kind', label: 'Rūšis', width: 'w-36', type: 'select',
+            options: [{ value: 'item', label: 'Prekinė pakuotė' }, { value: 'box', label: 'Transportinė dėžė' }, { value: 'overlay', label: 'Perdengimas' }], value: (r) => r.kind ?? 'item' },
+          { key: 'pack_qty', label: 'Pakuotėje', width: 'w-20', type: 'number', step: '0.001', placeholder: 'pvz. 200', value: (r) => (r.pack_qty == null ? '' : String(r.pack_qty)) },
+        ]}
+        payload={(d) => ({ code: d.code.trim() || null, name: d.name.trim(), unit: d.unit, kind: d.kind || 'item', pack_qty: d.pack_qty === '' ? null : +d.pack_qty })}
+      />
     </div>
   )
 }

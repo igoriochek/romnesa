@@ -105,6 +105,8 @@ export interface Paginated<T> {
 export interface RawMaterial {
   id: number
   code: string | null
+  /** Pragmos Nom. Nr. (eksportui) */
+  pragma_code?: string | null
   name: string
   unit: string
   requires_batch: boolean
@@ -120,6 +122,8 @@ export interface Warehouse {
 export interface Shop {
   id: number
   name: string
+  /** tarpinis sandėlis (BLS) */
+  is_intermediate?: boolean
   is_active: boolean
 }
 
@@ -521,13 +525,14 @@ export const updateRecipe = (id: number, data: RecipeInput) => api.put<Recipe>(`
 // ---- Pakavimas ----
 export const OUTFLOW_TYPES = {
   writeoff: 'Nurašymas',
-  transfer: 'Perdavimas kitam cechui',
+  transfer: 'Perdavimas kitam cehui',
   kitchen: 'Perdavimas virtuvei',
 } as const
 export type OutflowType = keyof typeof OUTFLOW_TYPES
 
 export interface PackagingMaterial {
   id: number
+  code: string | null // buhalterinės apskaitos nomenklatūros nr.
   name: string
   unit: string
   kind: 'item' | 'box' | 'overlay'
@@ -621,6 +626,7 @@ export interface Packing {
 
 export interface PackagingStockRow {
   packaging_material_id: number
+  code: string | null
   name: string
   unit: string
   is_active: boolean
@@ -661,6 +667,28 @@ export interface RecalcResult {
 }
 export const recalculateProductions = (data: { mode: 'shortages' | 'full'; dry_run: boolean; from?: string; to?: string; production_product_id?: number; raw_material_id?: number }) =>
   api.post<RecalcResult>('/productions/recalculate', data)
+export interface ReconcileAdjustment {
+  product: string | null
+  material: string
+  current_qty_kg_per_kg: number
+  new_qty_kg_per_kg: number
+  need_kg: number
+  available_kg: number
+  reason?: string
+}
+export interface ReconcileResult {
+  mode: 'reconcile'
+  dry_run: boolean
+  productions: number
+  no_recipe: number[]
+  before: Record<string, number>
+  after: Record<string, number>
+  adjustments: ReconcileAdjustment[]
+  skipped: ReconcileAdjustment[]
+}
+/** Laikotarpio suderinimas be TRŪKSTA (laikotarpio partijos + automatinė normos korekcija). */
+export const reconcilePeriod = (data: { from: string; to: string; production_product_id?: number; auto_norms: boolean; dry_run: boolean }) =>
+  api.post<ReconcileResult>('/recipe-adjustments/reconcile', data)
 export const deleteBatchReallocate = (id: number) =>
   api.delete<{ productions: number; moved_kg: number; shortages: Record<string, number> }>(`/material-batches/${id}`, { params: { reallocate: 1 } })
 
@@ -739,6 +767,7 @@ export interface WorkEntryDetails {
   destination?: string
   defect_kg?: number
   rate_2nd_applied?: number
+  pcs?: number // iškepta vnt. (kepimo lapas)
 }
 export interface WorkEntry {
   id: number
@@ -746,6 +775,7 @@ export interface WorkEntry {
   worker_id: number
   work_operation_id: number
   production_product_id: number | null
+  baking_position_id: number | null
   l_week_id: number | null
   shift: string | null
   qty: number | null
@@ -759,7 +789,28 @@ export interface WorkEntry {
   worker?: Worker
   operation?: WorkOperation
   production_product?: ProductionProduct | null
+  baking_position?: BakingPosition | null
   l_week?: LWeek | null
+}
+/** Šakočių kepimo pozicija: rūšis + svoris; įkainis iš susieto darbo. */
+export interface BakingPosition {
+  id: number
+  production_product_id: number
+  work_operation_id: number
+  name: string
+  unit_kg: number | null
+  sort_order: number
+  is_active: boolean
+  production_product?: ProductionProduct
+  operation?: WorkOperation
+}
+export interface BakingSheetInput {
+  work_date: string
+  worker_id: number
+  shift: string
+  notes: string | null
+  replace_ids: number[]
+  lines: { id?: number; baking_position_id: number; pcs: number; qty: number | null; defect_kg: number | null }[]
 }
 export interface WorkSummaryRow {
   worker: { id: number; name: string; position: string | null; workshop: Workshop }
@@ -784,9 +835,173 @@ export const deleteWorkRate = (id: number) => api.delete(`/work-rates/${id}`)
 export const getWorkEntries = (params: { from?: string; to?: string; worker_id?: number; workshop?: Workshop }) =>
   api.get<WorkEntry[]>('/work-entries', { params })
 export const saveWorkEntry = (data: object, id?: number) => (id ? api.put<WorkEntry>(`/work-entries/${id}`, data) : api.post<WorkEntry>('/work-entries', data))
+export const saveBakingSheet = (data: BakingSheetInput) => api.post<WorkEntry[]>('/work-entries/baking-sheet', data)
+export const getBakingPositions = () => api.get<BakingPosition[]>('/baking-positions')
+export const saveBakingPosition = (data: Pick<BakingPosition, 'production_product_id' | 'work_operation_id' | 'name' | 'unit_kg' | 'is_active'>, id?: number) =>
+  (id ? api.put<BakingPosition>(`/baking-positions/${id}`, data) : api.post<BakingPosition>('/baking-positions', data))
+export const deleteBakingPosition = (id: number) => api.delete(`/baking-positions/${id}`)
 export const lockWorkEntry = (id: number) => api.post<WorkEntry>(`/work-entries/${id}/lock`)
 export const deleteWorkEntry = (id: number) => api.delete(`/work-entries/${id}`)
 export const approveWorkPeriod = (data: { from: string; to: string; workshop?: Workshop }) =>
   api.post<{ approved: number; skipped: number }>('/work-entries/approve-period', data)
 export const getWorkSummary = (params: { from: string; to: string; workshop?: Workshop }) =>
   api.get<WorkSummaryRow[]>('/work-summary', { params })
+
+// ---- Automobilių kelionės lapai ----
+export interface Vehicle {
+  id: number
+  make: string
+  plate: string
+  fuel_type: string
+  fuel_norm_l100: number
+  initial_odometer: number
+  initial_fuel_l: number
+  default_driver: string | null
+  is_active: boolean
+  notes: string | null
+  trip_sheets_count?: number
+}
+export type VehicleInput = Omit<Vehicle, 'id' | 'trip_sheets_count'>
+export interface TripSheet {
+  id: number
+  vehicle_id: number
+  vehicle?: Vehicle
+  trip_date: string
+  driver: string
+  route: string
+  purpose: string
+  odometer_start: number
+  odometer_end: number
+  km: number
+  fuel_norm_l100: number
+  fuel_start_l: number
+  fuel_bought_l: number
+  fuel_doc: string | null
+  fuel_used_l: number
+  fuel_end_l: number
+  notes: string | null
+  is_locked: boolean
+  warnings?: string[]
+}
+export interface TripSheetInput {
+  vehicle_id: number
+  trip_date: string
+  driver: string
+  route: string
+  purpose: string
+  odometer_start: number
+  odometer_end: number
+  fuel_norm_l100: number
+  fuel_bought_l: number
+  fuel_doc: string | null
+  notes: string | null
+}
+export interface TripDefaults { has_previous: boolean; odometer_start: number; fuel_start_l: number; fuel_norm_l100: number; driver: string | null }
+export interface FuelBalanceRow {
+  vehicle: Pick<Vehicle, 'id' | 'make' | 'plate' | 'fuel_type' | 'fuel_norm_l100'>
+  sheets: number
+  drivers: string[]
+  odometer_start: number
+  odometer_end: number
+  km: number
+  fuel_start_l: number
+  fuel_bought_l: number
+  fuel_used_l: number
+  fuel_end_l: number
+  unlocked: number
+}
+export const getVehicles = () => api.get<Vehicle[]>('/vehicles')
+export const saveVehicle = (data: VehicleInput, id?: number) => (id ? api.put<Vehicle>(`/vehicles/${id}`, data) : api.post<Vehicle>('/vehicles', data))
+export const deleteVehicle = (id: number) => api.delete(`/vehicles/${id}`)
+export const getTripSheets = (params: { from: string; to: string; vehicle_id?: number }) => api.get<TripSheet[]>('/trip-sheets', { params })
+export const getTripDefaults = (params: { vehicle_id: number; date: string; id?: number }) => api.get<TripDefaults>('/trip-sheets/defaults', { params })
+export const saveTripSheet = (data: TripSheetInput, id?: number) => (id ? api.put<TripSheet>(`/trip-sheets/${id}`, data) : api.post<TripSheet>('/trip-sheets', data))
+export const lockTripSheet = (id: number) => api.post<TripSheet>(`/trip-sheets/${id}/lock`)
+export const deleteTripSheet = (id: number) => api.delete(`/trip-sheets/${id}`)
+export const getFuelBalance = (params: { from: string; to: string }) => api.get<FuelBalanceRow[]>('/trip-sheets/balance', { params })
+
+// ---------- Eksportas į „Pragma 3.2“ ----------
+export interface PragmaLine {
+  kind: 'material' | 'packaging'
+  batch_id: number
+  batch_number: string
+  date: string
+  supplier: string
+  invoice: string
+  name: string | null
+  code: string | null
+  item_id: number
+  qty: number
+  unit: string
+  price: number | null
+  locked?: boolean
+}
+export interface PragmaDoc {
+  supplier: string
+  company_code: string | null
+  /** manual - įvestas ranka; pragma - rastas Pragmos įmonių sąraše; ambiguous - keli skirtingi kodai */
+  code_source?: 'manual' | 'pragma' | 'ambiguous' | null
+  correspondence?: string | null
+  invoice: string
+  date: string
+  lines: PragmaLine[]
+  warnings: string[]
+  net: number
+}
+export interface PragmaPurchases { documents: PragmaDoc[]; skipped: (PragmaLine & { reason: string })[] }
+export interface SupplierCode { id: number | null; name: string; company_code: string | null; correspondence?: string | null; pragma_code?: string | null; pragma_match?: string | null }
+export interface CompanyMatch { code: string | null; source: 'manual' | 'pragma' | 'ambiguous' | null; matched: string | null }
+export interface CompaniesInfo { total: number; with_code: number; updated_at: string | null }
+export const getPragmaPurchases = (params: { from: string; to: string; packaging?: 0 | 1 }) => api.get<PragmaPurchases>('/pragma/purchases', { params })
+export const getSuppliers = () => api.get<SupplierCode[]>('/pragma/suppliers')
+export const saveSupplier = (data: { name: string; company_code?: string | null; correspondence?: string | null }) => api.put<SupplierCode>('/pragma/suppliers', data)
+export const getCompaniesInfo = () => api.get<CompaniesInfo>('/pragma/companies')
+export const importCompanies = (rows: { short_name: string; name: string | null; company_code: string | null }[], replace: boolean) =>
+  api.post<CompaniesInfo>('/pragma/companies/import', { rows, replace })
+export const matchCompanies = (names: string[]) => api.post<Record<string, CompanyMatch>>('/pragma/companies/match', { names })
+export const setBatchPrice = (data: { kind: 'material' | 'packaging'; batch_id: number; unit_cost_eur: number | null }) => api.put('/pragma/price', data)
+
+// ---------- Tarpinis sandėlis (BLS) ----------
+export interface IntermediateBalanceRow {
+  shop_id: number
+  shop: string | null
+  packed_product_id: number
+  product: string | null
+  shipped_units: number
+  shipped_kg: number
+  distributed_units: number
+  distributed_kg: number
+  balance_units: number
+  balance_kg: number
+  last_in: string | null
+  last_out: string | null
+}
+export interface IntermediateDistribution {
+  id: number
+  distribution_date: string
+  shop_id: number
+  destination: string
+  packed_product_id: number
+  qty_units: number | null
+  qty_kg: number | null
+  document_number: string | null
+  notes: string | null
+  is_locked: boolean
+  shop?: Shop
+  packed_product?: PackedProduct
+}
+export interface IntermediateDistributionInput {
+  distribution_date: string
+  shop_id: number
+  destination: string
+  packed_product_id: number
+  qty_kg: number
+  qty_units: number | null
+  document_number: string | null
+  notes: string | null
+}
+export const getIntermediateBalance = () => api.get<IntermediateBalanceRow[]>('/intermediate/balance')
+export const getIntermediateDistributions = (params: { from?: string; to?: string }) => api.get<IntermediateDistribution[]>('/intermediate/distributions', { params })
+export const saveIntermediateDistribution = (data: IntermediateDistributionInput) => api.post<IntermediateDistribution>('/intermediate/distributions', data)
+export const lockIntermediateDistribution = (id: number) => api.post<IntermediateDistribution>(`/intermediate/distributions/${id}/lock`)
+export const deleteIntermediateDistribution = (id: number) => api.delete(`/intermediate/distributions/${id}`)

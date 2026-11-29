@@ -98,7 +98,7 @@ export default function RecalcCard({ products, onDone }: { products: ProductionP
                 </tbody>
               </table>
               {Object.keys(res.after).length > 0 && (
-                <p className="px-3 py-2 text-xs text-stone-500">Likęs trūkumas – tą dieną nebuvo gautos (arba jau galiojimas pasibaigęs) partijos su likučiu. Patikrinkite partijų gavimo datas ir kiekius arba receptūros normą.</p>
+                <p className="px-3 py-2 text-xs text-stone-500">Likęs trūkumas – tą dieną nebuvo gautos (arba jau galiojimas pasibaigęs) partijos su likučiu. Patikrinkite partijų gavimo datas ir kiekius arba suderinkite mėnesį kortelėje „Mėnesio sunaudojimo korekcijos“ → „Suderinti be trūkumų“.</p>
               )}
             </div>
           )}

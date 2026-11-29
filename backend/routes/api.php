@@ -3,16 +3,19 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CrudController;
 use App\Http\Controllers\Api\HistoryController;
+use App\Http\Controllers\Api\IntermediateController;
 use App\Http\Controllers\Api\MaterialBatchController;
 use App\Http\Controllers\Api\MovementController;
 use App\Http\Controllers\Api\OutflowController;
 use App\Http\Controllers\Api\PackagingController;
 use App\Http\Controllers\Api\ProductionController;
 use App\Http\Controllers\Api\PayrollController;
+use App\Http\Controllers\Api\PragmaController;
 use App\Http\Controllers\Api\RecipeAdjustmentController;
 use App\Http\Controllers\Api\RecipeController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\TraceabilityController;
+use App\Http\Controllers\Api\TripSheetController;
 use App\Http\Controllers\Api\WriteoffActController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -42,7 +45,7 @@ Route::middleware(['auth:sanctum', 'password.changed', 'throttle:300,1'])->group
 
 Route::get('user', [AuthController::class, 'me']);
 Route::post('logout', [AuthController::class, 'logout']);
-Route::post('change-password', [AuthController::class, 'changePassword'])->middleware('throttle:10,1');
+Route::post('change-password', [AuthController::class, 'changePassword'])->middleware('throttle:10,1,pwd');
 
 // ---- Klasifikatoriai (paprasčiausi CRUD) ----
 // tvarka (tempimas pele) - prieš apiResource, kad nesusikirstų su {id}
@@ -93,7 +96,7 @@ Route::delete('material-batches/{id}', [MaterialBatchController::class, 'destroy
 
 Route::get('productions', [ProductionController::class, 'index']);
 Route::post('productions', [ProductionController::class, 'store']);   // automatinis FIFO sunaudojimas
-Route::post('productions/recalculate', [ProductionController::class, 'recalculate'])->middleware('throttle:10,1'); // TRŪKSTA / perskaičiavimas
+Route::post('productions/recalculate', [ProductionController::class, 'recalculate'])->middleware('throttle:10,1,recalc'); // TRŪKSTA / perskaičiavimas
 Route::post('productions/preview', [ProductionController::class, 'preview']); // FIFO planas nerašant
 Route::get('productions/product-info/{id}', [ProductionController::class, 'productInfo']); // pasirinktos rūšies informacija
 Route::post('productions/{id}/lock', [ProductionController::class, 'lock']);
@@ -103,6 +106,7 @@ Route::delete('productions/{id}', [ProductionController::class, 'destroy']);
 // ---- Mėnesio sunaudojimo korekcijos (pagrindinė receptūra nekeičiama) ----
 Route::get('recipe-adjustments', [RecipeAdjustmentController::class, 'index']);
 Route::get('recipe-adjustments/context', [RecipeAdjustmentController::class, 'context']);
+Route::post('recipe-adjustments/reconcile', [RecipeAdjustmentController::class, 'reconcile'])->middleware('throttle:10,1,reconcile'); // mėnesio suderinimas be TRŪKSTA
 Route::post('recipe-adjustments', [RecipeAdjustmentController::class, 'store']);
 Route::put('recipe-adjustments/{id}', [RecipeAdjustmentController::class, 'update']);
 Route::post('recipe-adjustments/{id}/lock', [RecipeAdjustmentController::class, 'lock']);
@@ -113,6 +117,10 @@ Route::get('workers', [PayrollController::class, 'workers']);
 Route::post('workers', [PayrollController::class, 'storeWorker']);
 Route::put('workers/{id}', [PayrollController::class, 'updateWorker']);
 Route::delete('workers/{id}', [PayrollController::class, 'destroyWorker']);
+Route::get('baking-positions', [PayrollController::class, 'positions']);
+Route::post('baking-positions', [PayrollController::class, 'storePosition']);
+Route::put('baking-positions/{id}', [PayrollController::class, 'updatePosition']);
+Route::delete('baking-positions/{id}', [PayrollController::class, 'destroyPosition']);
 Route::get('work-operations', [PayrollController::class, 'operations']);
 Route::post('work-operations', [PayrollController::class, 'storeOperation']);
 Route::put('work-operations/{id}', [PayrollController::class, 'updateOperation']);
@@ -123,16 +131,46 @@ Route::put('work-rates/{id}', [PayrollController::class, 'updateRate']);
 Route::delete('work-rates/{id}', [PayrollController::class, 'destroyRate']);
 Route::get('work-entries', [PayrollController::class, 'entries']);
 Route::post('work-entries', [PayrollController::class, 'storeEntry']);
+Route::post('work-entries/baking-sheet', [PayrollController::class, 'saveBakingSheet']);
 Route::post('work-entries/approve-period', [PayrollController::class, 'approvePeriod']);
 Route::put('work-entries/{id}', [PayrollController::class, 'updateEntry']);
 Route::post('work-entries/{id}/lock', [PayrollController::class, 'lockEntry']);
 Route::delete('work-entries/{id}', [PayrollController::class, 'destroyEntry']);
 Route::get('work-summary', [PayrollController::class, 'summary']);
 
+// ---- Automobilių kelionės lapai ----
+Route::get('vehicles', [TripSheetController::class, 'vehicles']);
+Route::post('vehicles', [TripSheetController::class, 'storeVehicle']);
+Route::put('vehicles/{id}', [TripSheetController::class, 'updateVehicle']);
+Route::delete('vehicles/{id}', [TripSheetController::class, 'destroyVehicle']);
+Route::get('trip-sheets', [TripSheetController::class, 'index']);
+Route::get('trip-sheets/defaults', [TripSheetController::class, 'defaults']);
+Route::get('trip-sheets/balance', [TripSheetController::class, 'balance']);
+Route::post('trip-sheets', [TripSheetController::class, 'store']);
+Route::put('trip-sheets/{id}', [TripSheetController::class, 'update']);
+Route::post('trip-sheets/{id}/lock', [TripSheetController::class, 'lock']);
+Route::delete('trip-sheets/{id}', [TripSheetController::class, 'destroy']);
+
 Route::get('material-outflows', [OutflowController::class, 'index']);
 Route::post('material-outflows', [OutflowController::class, 'store']);
 Route::post('material-outflows/{id}/lock', [OutflowController::class, 'lock']);
 Route::delete('material-outflows/{id}', [OutflowController::class, 'destroy']);
+
+// ---- Tarpinis sandėlis (BLS): paskirstymas parduotuvėms ----
+Route::get('intermediate/balance', [IntermediateController::class, 'balance']);
+Route::get('intermediate/distributions', [IntermediateController::class, 'index']);
+Route::post('intermediate/distributions', [IntermediateController::class, 'store']);
+Route::post('intermediate/distributions/{id}/lock', [IntermediateController::class, 'lock']);
+Route::delete('intermediate/distributions/{id}', [IntermediateController::class, 'destroy']);
+
+// ---- Eksportas į „Pragma 3.2“ ----
+Route::get('pragma/purchases', [PragmaController::class, 'purchases']);
+Route::get('pragma/suppliers', [PragmaController::class, 'suppliers']);
+Route::put('pragma/suppliers', [PragmaController::class, 'saveSupplier']);
+Route::get('pragma/companies', [PragmaController::class, 'companiesInfo']);
+Route::post('pragma/companies/import', [PragmaController::class, 'importCompanies'])->middleware('throttle:60,1,pragma-import');
+Route::post('pragma/companies/match', [PragmaController::class, 'matchCompanies']);
+Route::put('pragma/price', [PragmaController::class, 'setPrice']);
 
 // ---- Žaliavų nurašymo aktai ----
 Route::get('writeoff-acts', [WriteoffActController::class, 'index']);

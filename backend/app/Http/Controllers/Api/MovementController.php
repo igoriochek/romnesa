@@ -104,6 +104,17 @@ class MovementController extends Controller
                 return response()->json(['message' => 'Produktas iš šio sandėlio jau perkeltas/išvežtas – pirmiau trinkite vėlesnius judėjimus.'], 422);
             }
         }
+        // Išvežimas į tarpinį sandėlį (BLS): negalima trinti, jei iš jo jau paskirstyta daugiau nei liktų
+        if ($movement->movement_type === 'ship_out' && $movement->shop_id
+            && \App\Models\Shop::whereKey($movement->shop_id)->where('is_intermediate', true)->exists()) {
+            $in = (float) ProductMovement::where('movement_type', 'ship_out')->where('shop_id', $movement->shop_id)
+                ->where('packed_product_id', $movement->packed_product_id)->sum('qty_kg');
+            $out = (float) \App\Models\IntermediateDistribution::where('shop_id', $movement->shop_id)
+                ->where('packed_product_id', $movement->packed_product_id)->sum('qty_kg');
+            if (round($in - (float) $movement->qty_kg - $out, 3) < 0) {
+                return response()->json(['message' => 'Iš tarpinio sandėlio jau paskirstyta parduotuvėms – pirmiau trinkite paskirstymo įrašus.'], 422);
+            }
+        }
         $movement->delete();
         return response()->noContent();
     }
