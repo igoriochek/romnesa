@@ -2,3 +2,4 @@
 backend/database/*.sqlite*
 backend/public/app/
 *.log
+docs and xml files/
