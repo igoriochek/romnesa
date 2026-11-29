@@ -39,6 +39,9 @@ const qtyFmt = (n: number | null | undefined, unit?: string) =>
 const r3 = (n: number) => Math.round(n * 1000) / 1000
 
 /** Vieneto svoris iš fasavimo rūšies: svorio ribų vidurkis arba skaičius pavadinime („0,32kg“, „Depo 1 kg“, „Sviestinis 0,5“). */
+/** Medžiaga su buhalterinės apskaitos Nom. Nr. (jei įvestas). */
+const matName = (m?: { code?: string | null; name: string } | null) => (m ? (m.code ? `${m.code} · ${m.name}` : m.name) : '')
+
 function defaultWeight(p?: PackedProductSpec): string {
   if (!p) return ''
   if (p.weight_from_kg != null && p.weight_to_kg != null && Number(p.weight_to_kg) - Number(p.weight_from_kg) <= 0.25) {
@@ -371,13 +374,13 @@ function RegisterPacking({ specs, products, lweeks, warehouses, batches, materia
                   : <p className="flex items-center gap-1.5 text-amber-700"><Icon name="info" /> Nukrypimas nuo normos</p>)}
                 <ul className="text-stone-600">
                   {product.specs.length ? product.specs.map((s) => (
-                    <li key={s.id} className="flex justify-between gap-3"><span>{s.packaging_material?.name}</span><span className="tabular-nums">{qtyFmt(s.qty_per_unit, s.packaging_material?.unit)}</span></li>
+                    <li key={s.id} className="flex justify-between gap-3"><span>{matName(s.packaging_material)}</span><span className="tabular-nums">{qtyFmt(s.qty_per_unit, s.packaging_material?.unit)}</span></li>
                   )) : <li className="text-amber-700">Specifikacija neužpildyta</li>}
                 </ul>
                 {source && <p className="text-xs text-stone-500">Perpakuojant iš „{source.name}“ – naudojama tik tai, ko ten dar nėra.</p>}
                 {norm ? (
                   <p className="border-t border-stone-100 pt-2 text-stone-600">
-                    <b>Transportinė:</b> {norm.box_material?.name}
+                    <b>Transportinė:</b> {matName(norm.box_material)}
                     {norm.units_per_box ? `, ${Number(norm.units_per_box)} vnt./dėžę` : ', talpa pagal svorį'}
                     {norm.overlay_material && `, ${norm.overlay_material.name} × ${Number(norm.overlays_per_box)}`}
                     {norm.shop ? ` (${norm.shop.name})` : ' (bendra)'}
@@ -427,7 +430,7 @@ function RegisterPacking({ specs, products, lweeks, warehouses, batches, materia
                         <select className={`${inputCls} min-w-52`} value={l.packaging_material_id}
                           onChange={(e) => setLine(l.key, { packaging_material_id: e.target.value, packaging_batch_id: '', norm: needs.find((n) => String(n.materialId) === e.target.value)?.norm ?? null })}>
                           <option value="">— pasirinkite —</option>
-                          {materials.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                          {materials.map((x) => <option key={x.id} value={x.id}>{matName(x)}</option>)}
                         </select>
                       </td>
                       <td className="px-2 py-1.5">
@@ -631,7 +634,7 @@ function PackingList({ packings, products, reload, tabs, withTotals }: {
                         <tbody>
                           {p.usages.map((u) => (
                             <tr key={u.id}>
-                              <td>{u.packaging_material?.name}</td>
+                              <td>{matName(u.packaging_material)}</td>
                               <td>{u.packaging_batch?.batch_number ?? <span className="text-amber-700">be partijos</span>}</td>
                               <td className="text-right tabular-nums">{qtyFmt(u.qty, u.packaging_material?.unit)}</td>
                               <td className="text-right tabular-nums">{fmtUnitEur(u.unit_cost_eur)}</td>
@@ -732,7 +735,7 @@ function Receipts({ batches, materials, reload }: { batches: PackagingBatch[]; m
         actions={
           <select className={`${inputCls} no-print w-60`} value={mat} onChange={(e) => setMat(e.target.value)}>
             <option value="">Visos medžiagos</option>
-            {materials.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {materials.map((m) => <option key={m.id} value={m.id}>{matName(m)}</option>)}
           </select>
         }>
         <div className="overflow-x-auto rounded-lg ring-1 ring-stone-200">
@@ -746,7 +749,7 @@ function Receipts({ batches, materials, reload }: { batches: PackagingBatch[]; m
               {rows.map((b) => (
                 <tr key={b.id} className={`border-t border-stone-200 ${f.id === b.id ? 'bg-amber-50' : ''}`}>
                   <td className={td}>{fmtDate(b.received_date)}</td>
-                  <td className={td}>{b.packaging_material?.name}</td>
+                  <td className={td}>{matName(b.packaging_material)}</td>
                   <td className={`${td} font-medium`}>{b.batch_number}</td>
                   <td className={`${td} text-right tabular-nums whitespace-nowrap`}>{qtyFmt(b.qty_received, b.packaging_material?.unit)}</td>
                   <td className={`${td} text-right tabular-nums`}>{fmtUnitEur(b.unit_cost_eur)}</td>
@@ -775,7 +778,7 @@ function Receipts({ batches, materials, reload }: { batches: PackagingBatch[]; m
           <Field label="Pakavimo medžiaga" required>
             <select className={inputCls} value={f.packaging_material_id} onChange={(e) => setF({ ...f, packaging_material_id: e.target.value })} required>
               <option value="">— pasirinkite —</option>
-              {materials.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              {materials.map((m) => <option key={m.id} value={m.id}>{matName(m)}</option>)}
             </select>
           </Field>
           <Field label="Partijos Nr." required><input className={inputCls} value={f.batch_number} onChange={(e) => setF({ ...f, batch_number: e.target.value })} placeholder="pvz. M-1126" required /></Field>
@@ -828,7 +831,7 @@ function Stock({ batchesVersion }: { batchesVersion: unknown }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.packaging_material_id} className={`border-t border-stone-200 ${r.batches && r.balance <= 0 ? 'bg-red-50' : ''}`}>
-                <td className={td}>{r.name}{!r.is_active && <span className="ml-2"><Badge>neaktyvi</Badge></span>}</td>
+                <td className={td}>{matName(r)}{!r.is_active && <span className="ml-2"><Badge>neaktyvi</Badge></span>}</td>
                 <td className={`${td} text-right`}>{r.batches}</td>
                 <td className={`${td} text-right tabular-nums`}>{qtyFmt(r.received, r.unit)}</td>
                 <td className={`${td} text-right tabular-nums`}>{qtyFmt(r.used, r.unit)}</td>
@@ -920,7 +923,7 @@ function Specs({ specs, materials, reload }: { specs: PackedProductSpec[]; mater
                         <select className={inputCls} value={l.packaging_material_id} onChange={(e) => setLine(l.key, { packaging_material_id: e.target.value })}>
                           <option value="">— pasirinkite —</option>
                           {materials.map((m) => (
-                            <option key={m.id} value={m.id} disabled={lines.some((o) => o.key !== l.key && o.packaging_material_id === String(m.id))}>{m.name}</option>
+                            <option key={m.id} value={m.id} disabled={lines.some((o) => o.key !== l.key && o.packaging_material_id === String(m.id))}>{matName(m)}</option>
                           ))}
                         </select>
                       </td>
@@ -1001,11 +1004,11 @@ function TransportNorms({ norms, setNorms, specs, shops, materials, reload }: {
           { key: 'shop_id', label: 'Pirkėjas', type: 'select', width: 'w-40',
             options: [{ value: '', label: '— bendra —' }, ...shops.map((s) => ({ value: String(s.id), label: s.name }))], value: (r) => (r.shop_id == null ? '' : String(r.shop_id)) },
           { key: 'box_material_id', label: 'Transportinė dėžė', type: 'select', required: true,
-            options: [{ value: '', label: '— pasirinkite —' }, ...boxes.map((m) => ({ value: String(m.id), label: m.name }))], value: (r) => String(r.box_material_id) },
+            options: [{ value: '', label: '— pasirinkite —' }, ...boxes.map((m) => ({ value: String(m.id), label: matName(m) }))], value: (r) => String(r.box_material_id) },
           { key: 'units_per_box', label: 'Talpa, vnt./dėžę', type: 'number', width: 'w-28', step: '1', placeholder: 'pagal svorį',
             value: (r) => (r.units_per_box == null ? '' : String(Number(r.units_per_box))) },
           { key: 'overlay_material_id', label: 'Perdengimas', type: 'select',
-            options: [{ value: '', label: '— nereikia —' }, ...overlays.map((m) => ({ value: String(m.id), label: m.name }))], value: (r) => (r.overlay_material_id == null ? '' : String(r.overlay_material_id)) },
+            options: [{ value: '', label: '— nereikia —' }, ...overlays.map((m) => ({ value: String(m.id), label: matName(m) }))], value: (r) => (r.overlay_material_id == null ? '' : String(r.overlay_material_id)) },
           { key: 'overlays_per_box', label: 'Perd./dėžę', type: 'number', width: 'w-24', step: '1', value: (r) => (r.overlay_material_id ? String(Number(r.overlays_per_box)) : '') },
           { key: 'notes', label: 'Pastaba', placeholder: 'pvz. pagal svorį 6–8 vnt.', value: (r) => r.notes ?? '' },
         ]}
@@ -1127,7 +1130,7 @@ function Calculator({ specs, norms, materials }: { specs: PackedProductSpec[]; n
             <tbody>
               {matRows.map(({ m, need, packs, have, short }) => (
                 <tr key={m.id} className={`border-t border-stone-200 ${short > 0 ? 'bg-red-50' : ''}`}>
-                  <td className={td}>{m.name}</td>
+                  <td className={td}>{matName(m)}</td>
                   <td className={`${td} text-right font-semibold tabular-nums`}>{qtyFmt(need, m.unit)}</td>
                   <td className={`${td} text-right tabular-nums`}>{packs == null ? '—' : `${packs} po ${qtyFmt(m.pack_qty, m.unit)}`}</td>
                   <td className={`${td} text-right tabular-nums`}>{qtyFmt(have, m.unit)}</td>

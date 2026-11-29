@@ -9,10 +9,10 @@ class MaterialOutflow extends Model
 {
     use Auditable;
 
-    /** Išėjimo tipai: perdavimas kitam cechui, perdavimas virtuvei, nurašymas. */
+    /** Išėjimo tipai: perdavimas kitam cehui, perdavimas virtuvei, nurašymas. */
     public const TYPES = [
         'writeoff' => 'Nurašymas',
-        'transfer' => 'Perdavimas kitam cechui',
+        'transfer' => 'Perdavimas kitam cehui',
         'kitchen'  => 'Perdavimas virtuvei',
     ];
 

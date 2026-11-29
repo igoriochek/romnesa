@@ -65,6 +65,29 @@ class RecipeAdjustmentController extends Controller
         ];
     }
 
+    /**
+     * Laikotarpio suderinimas be TRŪKSTA: sunaudojimas iš laikotarpio partijų, o kur žaliavos neužtenka -
+     * automatinė tik to laikotarpio normos korekcija. dry_run - tik peržiūra.
+     */
+    public function reconcile(Request $request)
+    {
+        $f = $request->validate([
+            'from'                  => 'required|date',
+            'to'                    => 'required|date|after_or_equal:from',
+            'production_product_id' => 'nullable|exists:production_products,id',
+            'auto_norms'            => 'boolean',
+            'dry_run'               => 'boolean',
+        ]);
+        if (\Carbon\Carbon::parse($f['from'])->diffInDays(\Carbon\Carbon::parse($f['to'])) > 62) {
+            return response()->json(['message' => 'Laikotarpis negali būti ilgesnis nei 2 mėnesiai.'], 422);
+        }
+
+        return $this->productions->reconcile(
+            $f['from'], $f['to'], $f['production_product_id'] ?? null,
+            $request->boolean('auto_norms', true), $request->boolean('dry_run'), $request->user()?->id,
+        );
+    }
+
     private function rules(): array
     {
         return [

@@ -89,7 +89,7 @@ return new class extends Migration
 
         $now = now();
         $ops = [
-            // Šakočių cechas (Sakociu_DU_aprasas)
+            // Šakočių cehas (Sakociu_DU_aprasas)
             ['sakociai', 'eggs', 'Kiaušinių mušimas', 'qty', 'vnt', 11],
             ['sakociai', 'mixing', 'Tešlos maišymas', 'qty', 'kg', 17.5],
             ['sakociai', 'baking', 'Kepimas – suvenyriniai', 'qty', 'kg', null],
@@ -102,7 +102,7 @@ return new class extends Migration
             ['sakociai', 'baking', 'Kepimas – 10 kg', 'qty', 'kg', null],
             ['sakociai', 'packing', 'Fasavimas', 'hours', 'val', null],
             ['sakociai', 'barcoding', 'Barkodavimas ir atkrovimas', 'qty', 'kg', null],
-            // Kulinarinis cechas (Kulinarinio_cecho_DU_aprasas)
+            // Kulinarinis cehas (Kulinarinio_cecho_DU_aprasas)
             ['kulinarija', 'other', 'Bulvių skutimas', 'hours', 'val', null],
             ['kulinarija', 'other', 'Žarnų paruošimas', 'hours', 'val', null],
             ['kulinarija', 'other', 'Mėsos paruošimas', 'hours', 'val', null],

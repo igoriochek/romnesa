@@ -38,6 +38,11 @@ class WorkEntry extends Model
         return $this->belongsTo(ProductionProduct::class);
     }
 
+    public function bakingPosition()
+    {
+        return $this->belongsTo(BakingPosition::class);
+    }
+
     public function lWeek()
     {
         return $this->belongsTo(LWeek::class);

@@ -72,6 +72,8 @@ export interface EditCol<T> {
   placeholder?: string
   step?: string
   required?: boolean
+  list?: { value: string; label: string }[] // pasiūlymai (datalist), laisvas įvedimas lieka
+  fill?: (value: string, d: Record<string, string>) => Record<string, string> // pasirinkus pasiūlymą užpildo kitus laukus
   value: (row: T) => string          // reikšmė formai
 }
 
@@ -113,13 +115,17 @@ export function EditableTable<T extends { id: number }>({ rows, cols, onCreate, 
         {c.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     )
+    const listId = c.list && !disabled ? `dl-${c.key}` : undefined
     return (
+      <>
+      {listId && <datalist id={listId}>{c.list!.map((o) => <option key={o.value + o.label} value={o.value}>{o.label}</option>)}</datalist>}
       <input {...common} type={c.type === 'number' ? 'number' : 'text'} step={c.step} min={c.type === 'number' ? 0 : undefined}
-        value={d[c.key]} placeholder={disabled ? '' : c.placeholder}
-        onChange={(e) => set({ ...d, [c.key]: e.target.value })}
+        value={d[c.key]} placeholder={disabled ? '' : c.placeholder} list={listId}
+        onChange={(e) => { const nd = { ...d, [c.key]: e.target.value }; set(c.fill ? c.fill(e.target.value, nd) : nd) }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') { if (editId !== null) setEditId(null); else onAddDone() }
         }} />
+      </>
     )
   }
 

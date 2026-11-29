@@ -3,7 +3,7 @@ import { createOutflow, deleteRecord, getBatches, getOutflows, toggleLock, errTe
 import { Badge, Card, Err, Field, Table, btnCls, fmtDate, fmtEur, fmtKg, inputCls, todayIso } from '../ui'
 
 const TYPE_TONE: Record<OutflowType, 'red' | 'blue' | 'green'> = { writeoff: 'red', transfer: 'blue', kitchen: 'green' }
-const DEST_LABEL: Record<OutflowType, string> = { writeoff: 'Paaiškinimas', transfer: 'Kam (cechas)', kitchen: 'Kam (virtuvė)' }
+const DEST_LABEL: Record<OutflowType, string> = { writeoff: 'Paaiškinimas', transfer: 'Kam (cehas)', kitchen: 'Kam (virtuvė)' }
 
 // Perduoti / nurašyti galima tik iš neužrakintos partijos su likučiu (nebegaliojančią - nurašyti)
 const available = (b: MaterialBatch) => (b.balance_kg ?? 0) > 0 && !b.is_locked
@@ -109,7 +109,7 @@ export default function OutflowsPage() {
               </select>
             </Field>
           )}
-          <Field label={DEST_LABEL[f.outflow_type]}><input className={inputCls} value={f.destination} onChange={(e) => setF({ ...f, destination: e.target.value })} placeholder="Cechas arba priežastis" /></Field>
+          <Field label={DEST_LABEL[f.outflow_type]}><input className={inputCls} value={f.destination} onChange={(e) => setF({ ...f, destination: e.target.value })} placeholder="Cehas arba priežastis" /></Field>
           <Field label="Dok. Nr."><input className={inputCls} value={f.document_number} onChange={(e) => setF({ ...f, document_number: e.target.value })} /></Field>
           <button className={btnCls} disabled={busy}>{busy ? 'Saugoma…' : 'Registruoti'}</button>
           <Err msg={err} />

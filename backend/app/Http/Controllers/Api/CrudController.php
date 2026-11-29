@@ -30,7 +30,7 @@ class CrudController extends Controller
 
     // Minimalios validacijos taisyklės (privalomi laukai)
     private const RULES = [
-        'raw-materials'       => ['name' => 'required|string|max:100', 'code' => 'nullable|string|max:20', 'requires_batch' => 'boolean'],
+        'raw-materials'       => ['name' => 'required|string|max:100', 'code' => 'nullable|string|max:20', 'pragma_code' => 'nullable|string|max:17', 'requires_batch' => 'boolean'],
         'production-products' => ['name' => 'required|string|max:100'],
         'packed-products'     => [
             'name' => 'required|string|max:100',
@@ -39,9 +39,9 @@ class CrudController extends Controller
             'weight_to_kg' => 'nullable|numeric|min:0|max:999',
         ],
         'warehouses'          => ['name' => 'required|string|max:100'],
-        'shops'               => ['name' => 'required|string|max:100'],
+        'shops'               => ['name' => 'required|string|max:100', 'is_intermediate' => 'boolean'],
         'l-weeks'             => ['code' => 'required|string|max:10', 'week_number' => 'required|integer', 'year' => 'required|integer'],
-        'packaging-materials' => ['name' => 'required|string|max:100', 'unit' => 'required|in:vnt,m,kg', 'kind' => 'sometimes|required|in:item,box,overlay', 'pack_qty' => 'nullable|numeric|gt:0'],
+        'packaging-materials' => ['code' => 'nullable|string|max:20', 'name' => 'required|string|max:100', 'unit' => 'required|in:vnt,m,kg', 'kind' => 'sometimes|required|in:item,box,overlay', 'pack_qty' => 'nullable|numeric|gt:0'],
     ];
 
     private function model(Request $request): string

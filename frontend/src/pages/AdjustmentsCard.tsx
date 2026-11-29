@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   createRecipeAdjustment, deleteRecipeAdjustment, errText, getAdjustmentContext, getRawMaterials, getRecipeAdjustments,
-  lockRecipeAdjustment, recalculateProductions, updateRecipeAdjustment,
-  type AdjustmentContext, type ProductionProduct, type RawMaterial, type RecalcResult, type RecipeAdjustment,
+  lockRecipeAdjustment, reconcilePeriod, updateRecipeAdjustment,
+  type AdjustmentContext, type ProductionProduct, type RawMaterial, type ReconcileResult, type RecipeAdjustment,
 } from '../api'
 import { Badge, Card, Err, Field, Table, btnCls, fmtDate, fmtKg, fmtNorm, fmtPct, ghostBtnCls, inputCls } from '../ui'
 
@@ -40,11 +40,13 @@ export default function AdjustmentsCard({ products, onApplied }: { products: Pro
   const [f, setF] = useState(emptyForm(prevMonth()))
   const [ctx, setCtx] = useState<AdjustmentContext | null>(null)
   const [fact, setFact] = useState('')
-  const [res, setRes] = useState<RecalcResult | null>(null)
+  const [res, setRes] = useState<ReconcileResult | null>(null)
+  const [range, setRange] = useState(monthBounds(prevMonth()))
+  const [autoNorms, setAutoNorms] = useState(true)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const { from, to } = monthBounds(month)
+  const { from, to } = range
 
   const load = () => getRecipeAdjustments({ from, to, production_product_id: productId ? +productId : undefined }).then((r) => setRows(r.data))
 
@@ -62,6 +64,7 @@ export default function AdjustmentsCard({ products, onApplied }: { products: Pro
   const changeMonth = (m: string) => {
     if (!m) return
     setMonth(m)
+    setRange(monthBounds(m))
     setRes(null)
     if (!f.id) setF({ ...f, ...period(m) })
   }
@@ -98,14 +101,15 @@ export default function AdjustmentsCard({ products, onApplied }: { products: Pro
     try { await fn(); await load() } catch (e) { setErr(errText(e)) }
   }
 
-  // Pritaikymas = viso sunaudojimo perskaičiavimas tik šio mėnesio neįspajamotoms gamyboms
+  // Suderinimas = laikotarpio neįspajamotų gamybų sunaudojimas iš naujo be TRŪKSTA:
+  // žaliava imama iš laikotarpio partijų, o kur jos neužtenka - norma sumažinama tik šiam laikotarpiui
   const apply = async (dry: boolean) => {
-    if (!dry && !window.confirm(`${month} mėn. neįspajamotų gamybų sunaudojimas bus perskaičiuotas pagal receptūrą su šio mėnesio korekcijomis (FIFO). Kiti mėnesiai nekeičiami. Tęsti?`)) return
+    if (!dry && !window.confirm(`${fmtDate(from)} – ${fmtDate(to)} neįspajamotų gamybų sunaudojimas bus perskaičiuotas be trūkumų${autoNorms ? ' (trūkstamoms žaliavoms bus sukurtos šio laikotarpio korekcijos)' : ''}. Kiti mėnesiai nekeičiami. Tęsti?`)) return
     setBusy(true); setErr(null)
     try {
-      const r = (await recalculateProductions({ mode: 'full', dry_run: dry, from, to, production_product_id: productId ? +productId : undefined })).data
+      const r = (await reconcilePeriod({ from, to, auto_norms: autoNorms, dry_run: dry, production_product_id: productId ? +productId : undefined })).data
       setRes(r)
-      if (!dry) await onApplied()
+      if (!dry) { await onApplied(); await load() }
     } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
 
@@ -121,8 +125,8 @@ export default function AdjustmentsCard({ products, onApplied }: { products: Pro
         </p>
       ) : (
         <div className="grid gap-4">
-          <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Mėnuo (pagal gamybos datą)">
+          <div className="grid gap-3 md:grid-cols-4">
+            <Field label="Mėnuo">
               <input type="month" className={inputCls} value={month} onChange={(e) => changeMonth(e.target.value)} />
             </Field>
             <Field label="Gamybinė rūšis">
@@ -131,7 +135,16 @@ export default function AdjustmentsCard({ products, onApplied }: { products: Pro
                 {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </Field>
+            <Field label="Gamybos data nuo">
+              <input type="date" className={inputCls} value={from} onChange={(e) => { if (e.target.value) { setRange({ ...range, from: e.target.value }); setRes(null) } }} />
+            </Field>
+            <Field label="Gamybos data iki">
+              <input type="date" className={inputCls} value={to} onChange={(e) => { if (e.target.value) { setRange({ ...range, to: e.target.value }); setRes(null) } }} />
+            </Field>
           </div>
+          <p className="-mt-2 text-xs text-stone-500">
+            Jei mėnesio kepimas suvestas vėliau (pvz. spalio – lapkričio 1–2 sav.) arba anksčiau, praplėskite laikotarpį, kad apimtų visus to mėnesio įrašus.
+          </p>
 
           <Table
             empty={`${month} mėn. korekcijų nėra – skaičiuojama pagal pagrindinę receptūrą`}
@@ -221,12 +234,17 @@ export default function AdjustmentsCard({ products, onApplied }: { products: Pro
 
           <div className="grid gap-2">
             <p className="text-sm text-stone-600">
-              Išsaugota korekcija pritaikoma perskaičiavus <b>{month}</b> mėn. sunaudojimą{productId ? ' pasirinktai rūšiai' : ''}. Įspajamotos gamybos nekeičiamos.
+              <b>Suderinti be trūkumų</b> – {fmtDate(from)} – {fmtDate(to)} sunaudojimas{productId ? ' (pasirinktai rūšiai)' : ''} perskaičiuojamas pagal receptūrą su korekcijomis;
+              žaliava imama iš per laikotarpį gautų partijų, net jei gamyba suvesta kitą dieną. Įspajamotos gamybos nekeičiamos, kitą mėnesį vėl galioja pagrindinė receptūra.
             </p>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={autoNorms} onChange={(e) => { setAutoNorms(e.target.checked); setRes(null) }} />
+              Kur žaliavos gauta mažiau nei reikia pagal receptūrą – automatiškai sumažinti normą šiam laikotarpiui
+            </label>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={ghostBtnCls} disabled={busy} onClick={() => apply(true)}>{busy ? 'Skaičiuojama…' : 'Peržiūrėti poveikį'}</button>
               <button type="button" className={btnCls} disabled={busy || !res?.dry_run} onClick={() => apply(false)}
-                title={res?.dry_run ? undefined : 'Pirmiausia peržiūrėkite'}>Pritaikyti mėnesiui</button>
+                title={res?.dry_run ? undefined : 'Pirmiausia peržiūrėkite'}>Suderinti be trūkumų</button>
             </div>
           </div>
           <Err msg={err} />
@@ -248,6 +266,45 @@ export default function AdjustmentsCard({ products, onApplied }: { products: Pro
                   {!names.length && <tr><td colSpan={3} className="px-3 py-3 text-center text-green-700">Trūkumų nėra</td></tr>}
                 </tbody>
               </table>
+              {res.adjustments.length > 0 && (
+                <>
+                  <p className="border-t border-stone-200 px-3 py-2 text-sm font-medium">
+                    {res.dry_run ? 'Bus sukurtos' : 'Sukurtos'} laikotarpio korekcijos (žaliavos gauta mažiau nei reikia pagal receptūrą)
+                  </p>
+                  <table className="w-full text-sm">
+                    <thead><tr className="bg-[#f3e9da]">
+                      <th className="px-3 py-1.5 text-left">Rūšis</th><th className="px-3 py-1.5 text-left">Žaliava</th>
+                      <th className="px-3 py-1.5 text-right">Reikia, kg</th><th className="px-3 py-1.5 text-right">Gauta, kg</th>
+                      <th className="px-3 py-1.5 text-right">Norma, kg/kg</th><th className="px-3 py-1.5 text-right">Nauja norma</th><th className="px-3 py-1.5 text-right">Pokytis</th>
+                    </tr></thead>
+                    <tbody>
+                      {res.adjustments.map((a, i) => {
+                        const c = change(a.new_qty_kg_per_kg, a.current_qty_kg_per_kg)
+                        return (
+                          <tr key={i} className="border-t border-stone-100">
+                            <td className="px-3 py-1.5">{a.product}</td><td className="px-3 py-1.5">{a.material}</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums">{fmtKg(a.need_kg)}</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums">{fmtKg(a.available_kg)}</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums">{fmtNorm(a.current_qty_kg_per_kg)}</td>
+                            <td className="px-3 py-1.5 text-right font-semibold tabular-nums">{fmtNorm(a.new_qty_kg_per_kg)}</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums">{c == null ? '—' : `${c > 0 ? '+' : ''}${fmtPct(c)} %`}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </>
+              )}
+              {res.skipped.length > 0 && (
+                <p className="border-t border-stone-200 px-3 py-2 text-xs text-red-700">
+                  Nekoreguota: {res.skipped.map((a) => `${a.product} – ${a.material} (${a.reason})`).join('; ')}
+                </p>
+              )}
+              {Object.keys(res.after).length > 0 && (
+                <p className="border-t border-stone-200 px-3 py-2 text-xs text-stone-500">
+                  Likęs trūkumas – per laikotarpį šios žaliavos partijų negauta. Įjunkite automatinę normos korekciją arba įveskite trūkstamas partijas.
+                </p>
+              )}
             </div>
           )}
         </div>

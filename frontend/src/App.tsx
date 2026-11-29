@@ -15,6 +15,8 @@ import WarehouseStockCard from './pages/StockPage'
 import ReportsPage, { type ReportId, type ReportRequest } from './pages/ReportsPage'
 import WriteoffActsPage from './pages/WriteoffActsPage'
 import PayrollPage from './pages/PayrollPage'
+import TripSheetsPage from './pages/TripSheetsPage'
+import PragmaPage from './pages/PragmaPage'
 import ChangePasswordForm from './pages/ChangePasswordForm'
 import { Dropdown, type IconName } from './ui'
 
@@ -30,6 +32,8 @@ const TABS = [
   { id: 'stock', label: 'Likučiai' },
   { id: 'reports', label: 'Ataskaitos' },
   { id: 'payroll', label: 'Darbo užmokestis' },
+  { id: 'trips', label: 'Kelionės lapai' },
+  { id: 'bank', label: 'Pragma' },
   { id: 'history', label: 'Istorija' },
   { id: 'classifiers', label: 'Klasifikatoriai' },
 ] as const
@@ -141,12 +145,12 @@ function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
       </header>
 
       <nav className="border-b border-stone-200 bg-white shadow-sm">
-        <div className="mx-auto flex max-w-[1600px] gap-1 overflow-x-auto px-6">
+        <div className="mx-auto flex max-w-[1600px] overflow-x-auto px-4">
           {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => { setTab(t.id); setReportReq(null) }}
-              className={`border-b-[3px] px-5 py-3 text-[15px] whitespace-nowrap transition-colors ${
+              className={`border-b-[3px] px-4 py-3 text-[15px] whitespace-nowrap transition-colors ${
                 tab === t.id
                   ? 'border-amber-800 bg-amber-100/70 font-semibold text-stone-900'
                   : 'border-transparent text-stone-700 hover:bg-stone-50 hover:text-stone-900'
@@ -183,6 +187,8 @@ function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
           />
         )}
         {tab === 'payroll' && <PayrollPage />}
+        {tab === 'trips' && <TripSheetsPage />}
+        {tab === 'bank' && <PragmaPage />}
         {tab === 'history' && <HistoryPage />}
         {tab === 'classifiers' && <ClassifiersPage />}
       </main>
