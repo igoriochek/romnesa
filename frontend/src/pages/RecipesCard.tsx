@@ -175,7 +175,7 @@ function Editor({ draft, setDraft, products, materials, recipes, busy, onSave, o
       )}
       <table className="mt-2 w-full text-sm">
         <thead>
-          <tr className="bg-[#f3e9da]">
+          <tr className="bg-[#F1EEE8]">
             <th className="w-10" />
             <th className="px-2 py-2 text-left font-semibold">Žaliava</th>
             <th className="w-44 px-2 py-2 text-center font-semibold">Kiekis (kg/kg)</th>

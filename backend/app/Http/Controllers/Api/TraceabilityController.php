@@ -36,10 +36,22 @@ class TraceabilityController extends Controller
             ->filter(fn ($m) => $made->contains($m->l_week_id.':'.$m->packedProduct?->production_product_id))
             ->values();
 
+        // kiaušiniai: masės partija <- sveikų kiaušinių partijos (mušimas) ir atvirkščiai
+        $eggFrom = \App\Models\EggBreaking::with('sources.batch:id,batch_number,supplier,received_date,expiry_date')
+            ->where('mass_batch_id', $batchId)->get()
+            ->flatMap(fn ($b) => $b->sources->map(fn ($s) => ['breaking' => $b->number, 'date' => $b->break_date?->toDateString(),
+                'batch_id' => $s->material_batch_id, 'batch_number' => $s->batch?->batch_number, 'supplier' => $s->batch?->supplier, 'qty_vnt' => $s->qty]))->values();
+        $eggTo = \App\Models\EggBreakingSource::with('breaking.massBatch:id,batch_number')->where('material_batch_id', $batchId)->get()
+            ->map(fn ($s) => ['breaking' => $s->breaking?->number, 'date' => $s->breaking?->break_date?->toDateString(), 'qty_vnt' => $s->qty,
+                'mass_batch_id' => $s->breaking?->mass_batch_id, 'mass_batch_number' => $s->breaking?->massBatch?->batch_number,
+                'mass_kg' => $s->breaking ? round($s->breaking->mass_kg * $s->qty / max(1, $s->breaking->eggs_count), 3) : null])->values();
+
         return [
             'batch'      => array_merge($batch->toArray(), ['balance_kg' => $this->stock->batchBalance($batch)]),
             'usages'     => $usages,
             'movements'  => $shipments,
+            'egg_sources' => $eggFrom,
+            'egg_mass'   => $eggTo,
         ];
     }
 

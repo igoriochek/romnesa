@@ -254,7 +254,7 @@ export default function AdjustmentsCard({ products, onApplied }: { products: Pro
                 {res.dry_run ? 'Peržiūra (niekas nepakeista)' : 'Pritaikyta'} · gamybų: {res.productions}
               </p>
               <table className="w-full text-sm">
-                <thead><tr className="bg-[#f3e9da]"><th className="px-3 py-1.5 text-left">Žaliava</th><th className="px-3 py-1.5 text-right">TRŪKSTA prieš, kg</th><th className="px-3 py-1.5 text-right">TRŪKSTA po, kg</th></tr></thead>
+                <thead><tr className="bg-[#F1EEE8]"><th className="px-3 py-1.5 text-left">Žaliava</th><th className="px-3 py-1.5 text-right">TRŪKSTA prieš, kg</th><th className="px-3 py-1.5 text-right">TRŪKSTA po, kg</th></tr></thead>
                 <tbody>
                   {names.map((n) => (
                     <tr key={n} className="border-t border-stone-100">
@@ -272,7 +272,7 @@ export default function AdjustmentsCard({ products, onApplied }: { products: Pro
                     {res.dry_run ? 'Bus sukurtos' : 'Sukurtos'} laikotarpio korekcijos (žaliavos gauta mažiau nei reikia pagal receptūrą)
                   </p>
                   <table className="w-full text-sm">
-                    <thead><tr className="bg-[#f3e9da]">
+                    <thead><tr className="bg-[#F1EEE8]">
                       <th className="px-3 py-1.5 text-left">Rūšis</th><th className="px-3 py-1.5 text-left">Žaliava</th>
                       <th className="px-3 py-1.5 text-right">Reikia, kg</th><th className="px-3 py-1.5 text-right">Gauta, kg</th>
                       <th className="px-3 py-1.5 text-right">Norma, kg/kg</th><th className="px-3 py-1.5 text-right">Nauja norma</th><th className="px-3 py-1.5 text-right">Pokytis</th>

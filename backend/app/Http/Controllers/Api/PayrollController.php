@@ -510,7 +510,8 @@ class PayrollController extends Controller
             }
             $det['mass_kg'] = $mass;
             $det['egg_avg_g'] = round($mass / $det['eggs_count'] * 1000, 2);
-            $d['qty'] = $det['eggs_count'];
+            // apmokamas kiekis pagal operacijos matą: kg – gauta masė, vnt. – sumušti kiaušiniai
+            $d['qty'] = $op->unit === 'kg' ? $mass : $det['eggs_count'];
             $d['hours'] = null;
         } elseif ($op->stage === 'mixing') {
             if (empty($det['mixes'])) {

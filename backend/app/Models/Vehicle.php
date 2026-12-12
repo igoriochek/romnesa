@@ -14,6 +14,7 @@ class Vehicle extends Model
 
     protected $casts = [
         'fuel_norm_l100' => 'float',
+        'fuel_norm_winter_l100' => 'float',
         'initial_fuel_l' => 'float',
         'initial_odometer' => 'integer',
         'is_active' => 'boolean',

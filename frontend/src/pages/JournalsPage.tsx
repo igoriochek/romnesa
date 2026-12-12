@@ -5,7 +5,7 @@ import {
   type Journal, type JournalEntry, type StorageCondition,
 } from '../api'
 import { downloadCsv } from '../csv'
-import { Badge, Card, Err, Field, Table, btnCls, fmtDate, ghostBtnCls, inputCls, todayIso } from '../ui'
+import { Badge, Card, Err, Field, Icon, Table, btnCls, fmtDate, ghostBtnCls, inputCls, todayIso, type IconName } from '../ui'
 
 /**
  * Elektroniniai maisto saugos (RVASVT) žurnalai pagal įmonės procedūras PR-02…PR-08.
@@ -46,6 +46,58 @@ function workdays(from: string, to: string): string[] {
 }
 const resultTone = (r: string | null) => (r === 'blogai' || r === 'neatitinka' || r === 'neatlikta' ? 'red' : r === 'patenkinamai' ? 'amber' : 'green')
 
+/** Neužpildytos darbo dienos – tik nuo pirmo elektroninio įrašo (anksčiau pildyta popieriuje). */
+function missingDays(j: Journal, have: Set<string>, from: string, to: string): string[] {
+  if (j.kind !== 'temperature' || !j.first_entry_date) return []
+  const start = j.first_entry_date > from ? j.first_entry_date : from
+  return workdays(start, to).filter((d) => !have.has(d))
+}
+const isWorkday = (iso: string) => { const d = new Date(iso + 'T00:00:00').getDay(); return d !== 0 && d !== 6 }
+
+/** Trumpa pildymo instrukcija pagal žurnalo tipą (3 žingsniai). */
+const STEPS: Record<Journal['kind'], string[]> = {
+  temperature: [
+    'Išmatuokite temperatūrą nurodytu laiku.',
+    'Įrašykite reikšmę, laiką ir savo vardą.',
+    'Jei temperatūra už ribų – pastabose parašykite, ką padarėte (pvz. pakoregavote termostatą, perkėlėte produkciją).',
+  ],
+  checklist: [
+    'Apžiūrėkite sąraše nurodytus objektus.',
+    'Spauskite „Visiems …“, tada pakeiskite tik neatitinkančius.',
+    'Neatitikimą paaiškinkite pastabose – įrašas bus pažymėtas nukrypimu.',
+  ],
+  log: [
+    'Pildykite kiekvieną kartą, kai atliekamas veiksmas (gaunama, išduodama, plaunama, dezinfekuojama).',
+    'Užpildykite laukus ir įrašykite savo vardą.',
+    'Pastabose – nukrypimai ar papildoma informacija.',
+  ],
+}
+const KIND_GROUP: { kind: Journal['kind']; title: string; icon: IconName }[] = [
+  { kind: 'temperature', title: 'Temperatūros matavimai', icon: 'chart' },
+  { kind: 'checklist', title: 'Patikrinimai ir valymas', icon: 'check' },
+  { kind: 'log', title: 'Registracijos žurnalai', icon: 'doc' },
+]
+/** „Temperatūrų registravimo žurnalas – kiaušiniai“ → „Kiaušiniai“ + paantraštė. */
+const titleOf = (j: Journal) => {
+  const k = j.name.indexOf(' – ')
+  if (k < 0) return { title: j.name, sub: '' }
+  const t = j.name.slice(k + 3)
+  return { title: t.charAt(0).toUpperCase() + t.slice(1), sub: j.name.slice(0, k) }
+}
+const isCurrentMonth = (m: string) => m === todayIso().slice(0, 7)
+const todayMissingOf = (j: Journal, month: string) => j.kind === 'temperature' && j.is_active && isWorkday(todayIso()) && !j.today_entries && isCurrentMonth(month)
+
+function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-[var(--line)] bg-white p-0.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      {options.map(([k, l]) => (
+        <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onChange(k)}
+          className={`rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors ${value === k ? 'bg-[var(--espresso)] font-medium text-[#F6F2EA]' : 'text-stone-600 hover:bg-[var(--paper)] hover:text-stone-900'}`}>{l}</button>
+      ))}
+    </div>
+  )
+}
+
 export default function JournalsPage() {
   const [view, setView] = useState<View>('journals')
   const [month, setMonth] = useState(todayIso().slice(0, 7))
@@ -63,64 +115,129 @@ export default function JournalsPage() {
   useEffect(() => { load() }, [from, to]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { getWorkers().then((r) => setWorkers(r.data.filter((w) => w.is_active).map((w) => w.name))).catch(() => {}) }, [])
 
-  const procedures = useMemo(() => [...new Set(journals.filter((j) => !cech || j.cech === cech).map((j) => j.procedure))].sort(), [journals, cech])
+  const inCech = useMemo(() => journals.filter((j) => !cech || j.cech === cech), [journals, cech])
+  const procedures = useMemo(() => [...new Set(inCech.map((j) => j.procedure))].sort(), [inCech])
   const shown = useMemo(() => {
     const n = q.trim().toLowerCase()
-    return journals.filter((j) => (!cech || j.cech === cech) && (!proc || j.procedure === proc) && (!kind || j.kind === kind)
+    const order = KIND_GROUP.map((g) => g.kind)
+    return inCech.filter((j) => (!proc || j.procedure === proc) && (!kind || j.kind === kind)
       && (!n || `${j.code} ${j.name} ${j.location ?? ''} ${j.items.map((i) => i.name).join(' ')}`.toLowerCase().includes(n)))
-  }, [journals, cech, proc, kind, q])
+      // sąrašo tvarka: temperatūros, patikrinimai, registracija
+      .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+  }, [inCech, proc, kind, q])
   const current = journals.find((j) => j.id === sel) ?? null
   useEffect(() => { if (!sel && shown.length) setSel(shown[0].id) }, [shown, sel])
 
+  // šiandienos būklė: temperatūrų žurnalai
+  const tempToday = inCech.filter((j) => j.kind === 'temperature' && j.is_active)
+  const missingToday = tempToday.filter((j) => todayMissingOf(j, month))
+  const doneToday = tempToday.filter((j) => (j.today_entries ?? 0) > 0).length
+  const monthDeviations = inCech.reduce((a, j) => a + (j.period_deviations || 0), 0)
+
   return (
-    <div className="grid gap-4">
-      <div className="no-print flex flex-wrap items-end gap-3">
-        <div className="flex gap-1 rounded-lg bg-white p-1 ring-1 ring-stone-200">
-          {VIEWS.map((v) => (
-            <button key={v.id} type="button" onClick={() => setView(v.id)}
-              className={`rounded-md px-3 py-1.5 text-sm ${view === v.id ? 'bg-amber-100 font-semibold text-stone-900' : 'text-stone-600 hover:bg-stone-50'}`}>{v.label}</button>
-          ))}
-        </div>
-        {view !== 'storage' && <>
-          <Field label="Mėnuo"><input type="month" className={inputCls} value={month} max={todayIso().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} /></Field>
-          <Field label="Cechas">
-            <select className={inputCls} value={cech} onChange={(e) => { setCech(e.target.value); setProc(''); setSel(null) }}>
-              <option value="">Visi</option><option value="sakociai">Šakočių cechas</option><option value="kulinarija">Kulinarinis cechas</option>
-            </select>
-          </Field>
-        </>}
+    <div className="grid gap-5">
+      <div className="no-print flex flex-wrap items-center gap-3">
+        <Segmented label="Vaizdas" value={view} onChange={setView} options={VIEWS.map((v) => [v.id, v.label] as [View, string])} />
+        <span className="flex-1" />
+        <Segmented label="Cechas" value={cech} onChange={(v) => { setCech(v); setProc(''); setSel(null) }}
+          options={[['sakociai', 'Šakočių cechas'], ['kulinarija', 'Kulinarinis cechas'], ['', 'Visi']]} />
+        {view !== 'storage' && (
+          <label className="flex items-center gap-2 text-sm text-stone-600">Mėnuo
+            <input type="month" className={`${inputCls.replace('w-full', '')} w-44`} value={month} max={todayIso().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+          </label>
+        )}
       </div>
       <Err msg={err} />
 
+      {view === 'journals' && isCurrentMonth(month) && tempToday.length > 0 && (
+        <section className="no-print grid gap-4 rounded-xl border border-[var(--line)] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] md:grid-cols-[auto_1fr_auto] md:items-center">
+          <div className="flex items-baseline gap-2">
+            <span className="font-display text-[34px] leading-none font-semibold tabular-nums">{doneToday}<span className="text-stone-400">/{tempToday.length}</span></span>
+            <span className="text-sm leading-tight text-stone-600">temperatūrų žurnalų<br />šiandien užpildyta</span>
+          </div>
+          <div className="grid gap-2">
+            <div className="h-2 overflow-hidden rounded-full bg-[var(--paper-2)]">
+              <div className="h-full rounded-full bg-[var(--ok)] transition-[width] duration-700" style={{ width: `${tempToday.length ? (doneToday / tempToday.length) * 100 : 0}%` }} />
+            </div>
+            {!isWorkday(todayIso())
+              ? <p className="text-sm text-stone-500">Šiandien ne darbo diena – matavimai neprivalomi.</p>
+              : missingToday.length
+                ? <div className="flex flex-wrap items-center gap-1.5 text-sm"><span className="text-stone-500">Dar neužpildyta:</span>
+                    {missingToday.map((j) => (
+                      <button key={j.id} type="button" onClick={() => { setSel(j.id); setView('journals') }}
+                        className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[13px] text-amber-900 hover:border-amber-500">{titleOf(j).title}</button>
+                    ))}
+                  </div>
+                : <p className="text-sm font-medium text-green-800">Visi šiandienos matavimai įrašyti.</p>}
+          </div>
+          <button type="button" onClick={() => setView('deviations')} className="justify-self-start rounded-lg px-3 py-2 text-left hover:bg-[var(--paper)] md:justify-self-end">
+            <span className={`block font-display text-[26px] leading-none font-semibold tabular-nums ${monthDeviations ? 'text-[var(--bad)]' : 'text-stone-400'}`}>{monthDeviations}</span>
+            <span className="text-xs text-stone-500">nukrypimų šį mėnesį →</span>
+          </button>
+        </section>
+      )}
+
       {view === 'journals' && (
-        <div className="grid items-start gap-6 xl:grid-cols-[380px_1fr]">
-          <Card title={`Žurnalai (${shown.length})`} icon="list" noPrint>
-            <div className="mb-3 grid grid-cols-2 gap-2">
-              <select className={inputCls} value={proc} onChange={(e) => setProc(e.target.value)}>
-                <option value="">Visos procedūros</option>{procedures.map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
-              <select className={inputCls} value={kind} onChange={(e) => setKind(e.target.value)}>
-                <option value="">Visi tipai</option>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-              <input className={`${inputCls} col-span-2`} placeholder="Paieška: kodas, pavadinimas, vieta, objektas…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="grid items-start gap-5 xl:grid-cols-[360px_1fr]">
+          <aside className="no-print overflow-hidden rounded-xl border border-[var(--line)] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] xl:sticky xl:top-[92px]">
+            <div className="grid gap-2 border-b border-[var(--line-soft)] p-3">
+              <div className="relative">
+                <Icon name="search" className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                <input className={`${inputCls} pl-8`} placeholder="Ieškoti žurnalo ar objekto…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Paieška" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select className={`${inputCls} text-[13px]`} value={proc} onChange={(e) => setProc(e.target.value)} aria-label="Procedūra">
+                  <option value="">Visos procedūros</option>{procedures.map((p) => <option key={p} value={p}>{p}</option>)}
+                </select>
+                <select className={`${inputCls} text-[13px]`} value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Tipas">
+                  <option value="">Visi tipai</option>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </div>
             </div>
-            <div className="grid max-h-[70vh] gap-1.5 overflow-y-auto pr-1">
-              {shown.map((j) => (
-                <button key={j.id} type="button" onClick={() => setSel(j.id)}
-                  className={`rounded-lg px-3 py-2 text-left text-sm ring-1 ${sel === j.id ? 'bg-amber-50 ring-amber-300' : 'bg-white ring-stone-200 hover:bg-stone-50'}`}>
-                  <span className="flex items-center justify-between gap-2"><b className="text-stone-900">{j.code}</b>
-                    <span className="flex gap-1">{j.period_deviations > 0 && <Badge tone="red">{j.period_deviations} nukr.</Badge>}<Badge>{KIND[j.kind]}</Badge></span></span>
-                  <span className="block text-stone-700">{j.name}</span>
-                  <span className="block text-xs text-stone-500">{!cech && `${CECH[j.cech]} · `}įrašų šį mėn.: {j.period_entries}{j.last_entry_date && ` · paskutinis ${fmtDate(j.last_entry_date)}`}</span>
-                </button>
-              ))}
-              {!shown.length && <p className="py-4 text-center text-sm text-stone-400">Žurnalų nerasta</p>}
+            <div className="max-h-[calc(100vh-260px)] overflow-y-auto py-1">
+              {KIND_GROUP.map((g) => {
+                const list = shown.filter((j) => j.kind === g.kind)
+                if (!list.length) return null
+                return (
+                  <div key={g.kind} className="pb-1">
+                    <p className="sticky top-0 z-10 flex items-center gap-2 bg-white/95 px-4 pt-3 pb-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-[var(--crust)] uppercase backdrop-blur-sm">
+                      <Icon name={g.icon} className="h-3.5 w-3.5" />{g.title}<span className="font-normal text-stone-400">{list.length}</span>
+                    </p>
+                    {list.map((j) => {
+                      const { title, sub } = titleOf(j)
+                      const miss = todayMissingOf(j, month)
+                      const done = j.kind === 'temperature' && isCurrentMonth(month) && !!j.today_entries
+                      const on = sel === j.id
+                      return (
+                        <button key={j.id} type="button" onClick={() => setSel(j.id)} aria-current={on ? 'true' : undefined}
+                          className={`relative flex w-full items-start gap-3 px-4 py-2.5 text-left transition-colors ${on ? 'bg-[var(--paper)]' : 'hover:bg-[#FBF8F3]'}`}>
+                          {on && <span aria-hidden className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r bg-[var(--amber)]" />}
+                          <span className="mt-1.5 shrink-0" title={done ? 'Šiandien įrašyta' : miss ? 'Šiandien dar neįrašyta' : undefined}>
+                            {done ? <span className="grid h-3.5 w-3.5 place-items-center rounded-full bg-[var(--ok)] text-white"><Icon name="check" className="h-2.5 w-2.5" /></span>
+                              : miss ? <span className="block h-3.5 w-3.5 rounded-full border-2 border-amber-500 bg-amber-100" />
+                                : <span className="block h-3.5 w-3.5 rounded-full border border-stone-300 bg-stone-100" />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className={`block text-[14.5px] leading-snug ${on ? 'font-semibold' : 'font-medium'} text-[var(--ink)]`}>{title}</span>
+                            <span className="mt-0.5 block truncate text-xs text-stone-500"><span className="font-mono">{j.code}</span>{j.kind !== 'temperature' && sub && ` · ${sub}`}{!cech && ` · ${CECH[j.cech]}`}</span>
+                          </span>
+                          <span className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+                            {j.kind === 'temperature' && <span className={`rounded px-1.5 py-px text-[11.5px] tabular-nums ring-1 ring-inset ${limitText(j) ? 'bg-sky-50 text-sky-900 ring-sky-200' : 'bg-amber-50 text-amber-800 ring-amber-200'}`}>{limitText({ ...j, humidity_max: null }) || 'be ribų'}</span>}
+                            {j.period_deviations > 0 && <span className="rounded bg-red-50 px-1.5 py-px text-[11.5px] font-medium text-red-700 ring-1 ring-red-200 ring-inset">{j.period_deviations} nukr.</span>}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )
+              })}
+              {!shown.length && <p className="py-8 text-center text-sm text-stone-500">Žurnalų nerasta</p>}
             </div>
-          </Card>
-          {current ? <JournalDetail key={current.id} j={current} from={from} to={to} workers={workers} reload={load} /> : <Card title="Žurnalas" icon="doc"><p className="text-sm text-stone-500">Pasirinkite žurnalą kairėje.</p></Card>}
+          </aside>
+          {current ? <JournalDetail key={current.id} j={current} month={month} from={from} to={to} workers={workers} reload={load} /> : <Card title="Žurnalas" icon="doc"><p className="text-sm text-stone-500">Pasirinkite žurnalą sąraše.</p></Card>}
         </div>
       )}
-      {view === 'deviations' && <DeviationsView journals={journals.filter((j) => !cech || j.cech === cech)} cech={cech} from={from} to={to} onOpen={(id) => { setSel(id); setView('journals') }} />}
+      {view === 'deviations' && <DeviationsView journals={inCech} cech={cech} from={from} to={to} onOpen={(id) => { setSel(id); setView('journals') }} />}
       {view === 'storage' && <StorageView />}
     </div>
   )
@@ -128,7 +245,69 @@ export default function JournalsPage() {
 
 // ================= Vienas žurnalas =================
 
-function JournalDetail({ j, from, to, workers, reload }: { j: Journal; from: string; to: string; workers: string[]; reload: () => void }) {
+/** Kritinių ribų juosta su paskutiniu matavimu. */
+function RangeBar({ min, max, value }: { min: number | null; max: number | null; value: number | null }) {
+  if (min == null && max == null) return null
+  const lo = (min ?? (max as number) - 10) - 4, hi = (max ?? (min as number) + 10) + 4
+  const pos = (v: number) => `${Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100))}%`
+  const out = value != null && ((min != null && value < min) || (max != null && value > max))
+  return (
+    <div className="relative mt-2 mb-1 h-2 rounded-full bg-red-100">
+      <div className="absolute inset-y-0 rounded-full bg-green-200" style={{ left: min != null ? pos(min) : '0%', right: max != null ? `calc(100% - ${pos(max)})` : '0%' }} />
+      {value != null && (
+        <span className={`absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow ${out ? 'bg-[var(--bad)]' : 'bg-[var(--ok)]'}`} style={{ left: pos(value) }} title={`${fmtNum(value)} °C`} />
+      )}
+    </div>
+  )
+}
+
+/** Mėnesio kalendorius: kurios dienos užpildytos, kurių trūksta, kur nukrypimai. */
+function MonthStrip({ j, month, rows }: { j: Journal; month: string; rows: JournalEntry[] }) {
+  const [y, m] = month.split('-').map(Number)
+  const days = new Date(y, m, 0).getDate()
+  const byDay = new Map<string, JournalEntry[]>()
+  rows.forEach((r) => { const d = r.entry_date.slice(0, 10); byDay.set(d, [...(byDay.get(d) ?? []), r]) })
+  const today = todayIso()
+  const firstWd = (new Date(y, m - 1, 1).getDay() + 6) % 7
+  const cells = Array.from({ length: days }, (_, i) => {
+    const d = `${month}-${String(i + 1).padStart(2, '0')}`
+    const list = byDay.get(d) ?? []
+    const dev = list.some((r) => r.is_deviation)
+    const wd = isWorkday(d)
+    const started = !!j.first_entry_date && d >= j.first_entry_date
+    const state = d > today ? 'future' : list.length ? (dev ? 'dev' : 'ok') : wd && started ? 'miss' : wd ? 'none' : 'off'
+    return { d, n: i + 1, list, state }
+  })
+  const tone: Record<string, string> = {
+    ok: 'bg-green-100 text-green-900 ring-green-200', dev: 'bg-red-100 text-red-900 ring-red-300 font-semibold', miss: 'bg-amber-50 text-amber-900 ring-amber-300',
+    none: 'bg-white text-stone-400 ring-[var(--line)]', off: 'bg-[var(--paper)] text-stone-300 ring-transparent', future: 'bg-white text-stone-300 ring-[var(--line-soft)]',
+  }
+  return (
+    <div>
+      <div className="grid grid-cols-7 gap-1 text-center text-[10.5px] font-medium tracking-wide text-stone-400 uppercase">
+        {['Pr', 'An', 'Tr', 'Kt', 'Pn', 'Št', 'Sk'].map((w) => <span key={w}>{w}</span>)}
+      </div>
+      <div className="mt-1 grid grid-cols-7 gap-1">
+        {Array.from({ length: firstWd }, (_, i) => <span key={`e${i}`} />)}
+        {cells.map((c) => (
+          <span key={c.d} className={`flex h-9 flex-col items-center justify-center rounded-md text-[12.5px] tabular-nums ring-1 ring-inset ${tone[c.state]} ${c.d === today ? 'outline-2 outline-offset-1 outline-[var(--amber)]' : ''}`}
+            title={`${c.d}${c.list.length ? ' · ' + c.list.map((r) => (r.temperature != null ? `${r.entry_time ?? ''} ${fmtNum(r.temperature)} °C` : r.result ?? 'įrašas')).join(', ') : c.state === 'miss' ? ' · neužpildyta' : ''}`}>
+            {c.n}
+            {c.list.length > 1 && <span className="-mt-0.5 text-[9px] leading-none opacity-70">×{c.list.length}</span>}
+          </span>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-stone-500">
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-green-200" />įrašyta</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-red-200" />nukrypimas</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm border border-dashed border-amber-400 bg-amber-50" />neužpildyta</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[var(--paper-2)]" />savaitgalis</span>
+      </div>
+    </div>
+  )
+}
+
+function JournalDetail({ j, month, from, to, workers, reload }: { j: Journal; month: string; from: string; to: string; workers: string[]; reload: () => void }) {
   const [rows, setRows] = useState<JournalEntry[]>([])
   const [err, setErr] = useState<string | null>(null)
   const [itemF, setItemF] = useState('')
@@ -139,36 +318,72 @@ function JournalDetail({ j, from, to, workers, reload }: { j: Journal; from: str
   useEffect(() => { load() }, [j.id, from, to]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = rows.filter((r) => (!itemF || String(r.journal_item_id) === itemF) && (!respF || (r.responsible ?? '').toLowerCase().includes(respF.toLowerCase())) && (!devOnly || r.is_deviation))
-  const missing = useMemo(() => {
-    if (j.kind !== 'temperature') return []
-    const have = new Set(rows.map((r) => r.entry_date.slice(0, 10)))
-    return workdays(from, to).filter((d) => !have.has(d))
-  }, [rows, j.kind, from, to])
+  const missing = useMemo(() => missingDays(j, new Set(rows.map((r) => r.entry_date.slice(0, 10))), from, to), [rows, j, from, to])
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); await load(); reload() } catch (e) { setErr(errText(e)) } }
+  const last = useMemo(() => [...rows].filter((r) => r.temperature != null).sort((a, b) => `${b.entry_date}${b.entry_time ?? ''}`.localeCompare(`${a.entry_date}${a.entry_time ?? ''}`))[0] ?? null, [rows])
+  const { title, sub } = titleOf(j)
 
   const toExcel = () => downloadCsv(`Zurnalas_${j.code.replace(/[^\w-]+/g, '_')}_${from}_${to}`,
     ['Data', 'Laikas', 'Objektas', 'Temperatūra, °C', 'Drėgmė, %', 'Vertinimas', 'Kiekis', ...(j.fields ?? []).map((f) => f.label), 'Atsakingas', 'Pastabos', 'Nukrypimas', 'Būsena'],
     filtered.map((r) => [fmtDate(r.entry_date), r.entry_time, r.item ? `${r.item.section ? r.item.section + ' – ' : ''}${r.item.name}` : '', r.temperature, r.humidity, r.result, r.qty,
       ...(j.fields ?? []).map((f) => r.data?.[f.key] ?? ''), r.responsible, r.notes, r.is_deviation ? 'taip' : '', r.is_locked ? 'Įspajamota' : 'Įvesta']))
 
+  const fact = 'rounded-lg border border-[var(--line-soft)] bg-[#FDFBF7] px-3.5 py-2.5'
   return (
-    <div className="grid gap-6">
-      <Card title={<span>{j.code} · {j.name}</span>} icon="doc"
-        actions={<button type="button" className={`${ghostBtnCls} no-print`} onClick={() => setSettings((s) => !s)}>{settings ? 'Uždaryti nustatymus' : 'Nustatymai'}</button>}>
-        <div className="grid gap-2 text-sm md:grid-cols-2 xl:grid-cols-4">
-          <span><span className="text-stone-500">Cechas:</span> {CECH[j.cech]}</span>
-          <span><span className="text-stone-500">Procedūra:</span> {j.procedure} · {KIND[j.kind]}</span>
-          <span><span className="text-stone-500">Dažnumas:</span> {j.frequency ?? '—'}</span>
-          <span><span className="text-stone-500">Vieta:</span> {j.location ?? '—'}</span>
-          {j.kind === 'temperature' && <span className="md:col-span-2"><span className="text-stone-500">Kritinės ribos:</span> <b>{limitText(j) || <span className="text-amber-700">nenurodytos – įveskite nustatymuose</span>}</b></span>}
+    <div className="stagger grid gap-5">
+      <section className="rounded-xl border border-[var(--line)] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+        <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4 pb-3">
+          <div className="min-w-0">
+            <p className="text-xs text-stone-500"><span className="font-mono font-medium text-[var(--crust)]">{j.code}</span> · {CECH[j.cech]} · procedūra {j.procedure} · {KIND[j.kind]}</p>
+            <h2 className="font-display mt-0.5 text-[26px] leading-tight font-semibold tracking-[-0.01em]">{title}</h2>
+            {sub && <p className="text-sm text-stone-500">{sub}</p>}
+          </div>
+          <button type="button" className={`${ghostBtnCls} no-print`} onClick={() => setSettings((s) => !s)}><Icon name="gear" className="h-4 w-4" />{settings ? 'Uždaryti nustatymus' : 'Nustatymai'}</button>
         </div>
-        {j.notes && <p className="mt-2 rounded bg-[#fbf7f2] px-3 py-2 text-xs text-stone-600 ring-1 ring-stone-200">{j.notes}</p>}
-        {settings && <JournalSettings j={j} onSaved={reload} />}
-      </Card>
+        <div className={`grid gap-3 px-5 pb-4 sm:grid-cols-2 ${j.kind === 'temperature' ? 'xl:grid-cols-6' : 'xl:grid-cols-4'}`}>
+          {j.kind === 'temperature' && (
+            <div className={`${fact} sm:col-span-2`}>
+              <p className="text-xs text-stone-500">Kritinės ribos</p>
+              <p className="font-display text-[22px] leading-tight font-semibold tabular-nums">{limitText(j) || <span className="font-sans text-sm font-medium text-amber-800">Nenurodytos – įveskite „Nustatymuose“</span>}</p>
+              <RangeBar min={j.temp_min} max={j.temp_max} value={last?.temperature ?? null} />
+              {last && <p className="text-xs text-stone-500">Paskutinis matavimas: <b className="text-stone-800 tabular-nums">{fmtNum(last.temperature)} °C</b> · {fmtDate(last.entry_date)}{last.entry_time ? ` ${last.entry_time}` : ''}</p>}
+            </div>
+          )}
+          <div className={fact}><p className="text-xs text-stone-500">Kaip dažnai</p><p className="text-[15px] font-medium">{j.frequency ?? '—'}</p></div>
+          <div className={fact}><p className="text-xs text-stone-500">Vieta</p><p className="text-[15px] font-medium">{j.location ?? '—'}</p></div>
+          <div className={fact}>
+            <p className="text-xs text-stone-500">Šį mėnesį</p>
+            <p className="text-[15px] font-medium tabular-nums">{j.period_entries} įraš.{j.period_deviations > 0 && <span className="ml-2 text-red-700">{j.period_deviations} nukr.</span>}</p>
+          </div>
+          <div className={fact}><p className="text-xs text-stone-500">Paskutinis įrašas</p><p className="text-[15px] font-medium tabular-nums">{j.last_entry_date ? fmtDate(j.last_entry_date) : <span className="text-stone-500">dar nepildyta</span>}</p></div>
+        </div>
+        <div className={`grid gap-4 border-t border-[var(--line-soft)] px-5 py-4 ${j.kind === 'temperature' ? 'lg:grid-cols-[1fr_320px]' : ''}`}>
+          <div className="grid content-start gap-3">
+            <div>
+              <p className="mb-2 text-[10.5px] font-semibold tracking-[0.12em] text-[var(--crust)] uppercase">Kaip pildyti</p>
+              <ol className="grid gap-2">
+                {STEPS[j.kind].map((s, i) => (
+                  <li key={i} className="flex gap-3 text-sm leading-relaxed text-stone-700">
+                    <span className="font-display grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[var(--espresso)] text-[13px] font-semibold text-[var(--honey)]">{i + 1}</span>{s}
+                  </li>
+                ))}
+              </ol>
+            </div>
+            {j.notes && <p className="rounded-lg border-l-[3px] border-[var(--amber)] bg-[#FDF6EA] px-3 py-2 text-sm leading-relaxed text-stone-700"><b>Pastaba.</b> {j.notes}</p>}
+          </div>
+          {j.kind === 'temperature' && (
+            <div>
+              <p className="mb-2 text-[10.5px] font-semibold tracking-[0.12em] text-[var(--crust)] uppercase">Mėnesio užpildymas</p>
+              <MonthStrip j={j} month={month} rows={rows} />
+            </div>
+          )}
+        </div>
+        {settings && <div className="px-5 pb-5"><JournalSettings j={j} onSaved={reload} /></div>}
+      </section>
 
       <EntryForm j={j} workers={workers} onSaved={() => { load(); reload() }} />
 
-      <Card title={`Įrašai · ${from} – ${to}`} icon="list"
+      <Card title={<>Įrašai <span className="font-sans text-sm font-normal text-stone-500 tabular-nums">{from} – {to}</span></>} icon="list"
         actions={<button type="button" className={`${ghostBtnCls} no-print`} disabled={!filtered.length} onClick={toExcel}>Excel</button>}>
         <div className="no-print mb-3 flex flex-wrap items-end gap-3">
           {j.items.length > 0 && (
@@ -183,20 +398,20 @@ function JournalDetail({ j, from, to, workers, reload }: { j: Journal; from: str
           <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={devOnly} onChange={(e) => setDevOnly(e.target.checked)} /> Tik nukrypimai</label>
         </div>
         {missing.length > 0 && (
-          <p className="mb-3 rounded bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
-            Neužpildytos darbo dienos ({missing.length}): {missing.map((d) => d.slice(5).replace('-', '.')).join(', ')}
+          <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            Neužpildytos darbo dienos ({missing.length}): <span className="tabular-nums">{missing.map((d) => d.slice(5).replace('-', '.')).join(', ')}</span>
           </p>
         )}
         <Table
           rows={filtered}
           empty="Šiuo laikotarpiu įrašų nėra"
-          rowClass={(r) => (r.is_deviation ? 'bg-red-50' : '')}
+          rowClass={(r) => (r.is_deviation ? 'bg-red-50/70' : '')}
           cols={[
-            { header: 'Data', render: (r) => <span className="whitespace-nowrap">{fmtDate(r.entry_date)}{r.entry_time && <span className="block text-xs text-stone-500">{r.entry_time}</span>}</span> },
+            { header: 'Data', render: (r) => <span className="whitespace-nowrap tabular-nums">{fmtDate(r.entry_date)}{r.entry_time && <span className="block text-xs text-stone-500">{r.entry_time}</span>}</span> },
             ...(j.items.length ? [{ header: 'Objektas', render: (r: JournalEntry) => <span className="text-xs">{r.item?.section && <span className="block text-stone-500">{r.item.section}</span>}{r.item?.name ?? '—'}</span> }] : []),
             ...(j.kind === 'temperature' ? [
-              { header: 'Temperatūra', align: 'right' as const, render: (r: JournalEntry) => <b className={r.is_deviation ? 'text-red-700' : ''}>{fmtNum(r.temperature)} °C</b> },
-              ...(j.humidity_max != null ? [{ header: 'Drėgmė', align: 'right' as const, render: (r: JournalEntry) => (r.humidity == null ? '—' : `${fmtNum(r.humidity)} %`) }] : []),
+              { header: 'Temperatūra', align: 'right' as const, render: (r: JournalEntry) => <span className={`inline-block rounded px-1.5 py-0.5 font-semibold ${r.is_deviation ? 'bg-red-100 text-red-800' : 'text-stone-900'}`}>{fmtNum(r.temperature)} °C</span> },
+              ...((j.humidity_max != null || j.records_humidity) ? [{ header: 'Drėgmė', align: 'right' as const, render: (r: JournalEntry) => (r.humidity == null ? '—' : `${fmtNum(r.humidity)} %`) }] : []),
             ] : []),
             ...(j.kind === 'checklist' ? [{ header: 'Vertinimas', align: 'center' as const, render: (r: JournalEntry) => (r.result ? <Badge tone={resultTone(r.result)}>{r.result}</Badge> : '—') },
               ...(j.items.some((i) => i.qty != null) ? [{ header: 'Kiekis', align: 'right' as const, render: (r: JournalEntry) => <>{r.qty ?? '—'}{r.item?.qty != null && <span className="text-xs text-stone-500"> / {r.item.qty}</span>}</> }] : [])] : []),
@@ -206,8 +421,8 @@ function JournalDetail({ j, from, to, workers, reload }: { j: Journal; from: str
             { header: 'Būsena', align: 'center', render: (r) => (r.is_locked ? <Badge tone="green">Įspajamota</Badge> : <Badge>Įvesta</Badge>) },
             { header: 'Veiksmai', align: 'center', render: (r) => (
               <span className="no-print flex justify-center gap-3 whitespace-nowrap text-sm">
-                <button className={r.is_locked ? 'text-blue-600 hover:underline' : 'text-stone-700 hover:underline'} onClick={() => act(() => lockJournalEntry(r.id))}>{r.is_locked ? 'Atrakinti' : 'Įspajamoti'}</button>
-                {!r.is_locked && <button className="text-red-600 hover:underline" onClick={() => window.confirm('Ištrinti įrašą?') && act(() => deleteJournalEntry(r.id))}>Trinti</button>}
+                <button className={r.is_locked ? 'text-blue-700 hover:underline' : 'text-stone-700 hover:underline'} onClick={() => act(() => lockJournalEntry(r.id))}>{r.is_locked ? 'Atrakinti' : 'Įspajamoti'}</button>
+                {!r.is_locked && <button className="text-red-700 hover:underline" onClick={() => window.confirm('Ištrinti įrašą?') && act(() => deleteJournalEntry(r.id))}>Trinti</button>}
               </span>
             ) },
           ]}
@@ -228,18 +443,21 @@ function EntryForm({ j, workers, onSaved }: { j: Journal; workers: string[]; onS
   const [temp, setTemp] = useState('')
   const [hum, setHum] = useState('')
   const [notes, setNotes] = useState('')
-  const [data, setData] = useState<Record<string, string>>({})
+  const defaults = () => Object.fromEntries((j.fields ?? []).filter((f) => f.default).map((f) => [f.key, f.default as string]))
+  const [data, setData] = useState<Record<string, string>>(defaults)
   const [res, setRes] = useState<Record<number, string>>({})
   const [qty, setQty] = useState<Record<number, string>>({})
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
   const results = j.results ?? ['atitinka', 'neatitinka']
   const tNum = temp === '' ? null : Number(temp.replace(',', '.'))
   const out = tNum != null && ((j.temp_min != null && tNum < j.temp_min) || (j.temp_max != null && tNum > j.temp_max))
+  const hasLimits = j.temp_min != null || j.temp_max != null
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    setBusy(true); setErr(null)
+    setBusy(true); setErr(null); setSaved(false)
     try {
       await saveJournalEntry({
         journal_id: j.id, entry_date: date, entry_time: time || null, responsible: resp.trim(), notes: notes.trim() || null,
@@ -250,42 +468,62 @@ function EntryForm({ j, workers, onSaved }: { j: Journal; workers: string[]; onS
           .filter((i) => i.result || i.qty != null) : undefined,
       })
       try { localStorage.setItem(RESP_KEY, resp.trim()) } catch { /* nesvarbu */ }
-      setTemp(''); setHum(''); setNotes(''); setData({}); setRes({}); setQty({})
+      setTemp(''); setHum(''); setNotes(''); setData(defaults()); setRes({}); setQty({}); setSaved(true)
       onSaved()
     } catch (e2) { setErr(errText(e2)) } finally { setBusy(false) }
   }
   const allOk = () => setRes(Object.fromEntries(j.items.map((i) => [i.id, results[0]])))
   const sections = [...new Set(j.items.map((i) => i.section ?? ''))]
+  const nowTime = () => setTime(new Date().toTimeString().slice(0, 5))
 
   return (
     <Card title="Naujas įrašas" icon="plus" noPrint>
       <form onSubmit={submit} className="grid gap-4">
-        <div className="grid gap-4 md:grid-cols-4">
+        <div className="grid gap-4 md:grid-cols-[180px_180px_1fr]">
           <Field label="Data" required><input type="date" className={inputCls} value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} required /></Field>
-          <Field label="Laikas"><input type="time" className={inputCls} value={time} onChange={(e) => setTime(e.target.value)} /></Field>
+          <Field label="Laikas">
+            <span className="flex gap-1.5">
+              <input type="time" className={inputCls} value={time} onChange={(e) => setTime(e.target.value)} />
+              <button type="button" onClick={nowTime} className="shrink-0 rounded-md border border-[var(--line)] px-2 text-xs text-stone-600 hover:bg-[var(--paper)]">Dabar</button>
+            </span>
+          </Field>
           <Field label="Atsakingas (vardas, pavardė)" required>
             <input className={inputCls} list="dl-journal-resp" maxLength={100} value={resp} onChange={(e) => setResp(e.target.value)} required />
             <datalist id="dl-journal-resp">{workers.map((w) => <option key={w} value={w} />)}</datalist>
           </Field>
-          {j.kind === 'temperature' && (
-            <Field label={`Temperatūra, °C${limitText(j) ? ` (${limitText(j)})` : ''}`} required>
-              <input type="text" inputMode="decimal" className={`${inputCls} ${out ? 'border-red-400 bg-red-50' : ''}`} value={temp} onChange={(e) => setTemp(e.target.value)} required />
-            </Field>
-          )}
         </div>
-        {j.kind === 'temperature' && (j.humidity_max != null) && (
-          <div className="grid gap-4 md:grid-cols-4">
-            <Field label={`Drėgmė, % (≤ ${j.humidity_max})`}><input type="text" inputMode="decimal" className={inputCls} value={hum} onChange={(e) => setHum(e.target.value)} /></Field>
+        {j.kind === 'temperature' && (
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="block w-[240px]">
+              <span className="mb-1 block text-[13px] font-medium text-stone-600">Temperatūra, °C<span className="text-red-700"> *</span></span>
+              <span className="relative block">
+                <input type="text" inputMode="decimal" required value={temp} onChange={(e) => setTemp(e.target.value)} placeholder="0,0"
+                  className={`${inputCls} !py-2.5 pr-12 font-display !text-[26px] font-semibold ${out ? '!border-red-400 !bg-red-50 text-red-800' : tNum != null && hasLimits ? '!border-green-400 !bg-green-50/60' : ''}`} />
+                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-stone-400">°C</span>
+              </span>
+            </label>
+            {(j.humidity_max != null || j.records_humidity) && (
+              <div className="w-[180px]"><Field label={j.humidity_max != null ? `Drėgmė, % (≤ ${j.humidity_max})` : 'Oro drėgmė, %'}><input type="text" inputMode="decimal" className={`${inputCls} !py-2.5 text-lg`} value={hum} onChange={(e) => setHum(e.target.value)} /></Field></div>
+            )}
+            <div className="min-w-[260px] flex-1 pb-1 text-sm" aria-live="polite">
+              {tNum == null
+                ? <span className="text-stone-500">{hasLimits ? <>Leidžiama: <b className="text-stone-800 tabular-nums">{limitText({ ...j, humidity_max: null })}</b></> : 'Kritinės ribos nenurodytos.'}</span>
+                : out
+                  ? <span className="inline-flex items-start gap-2 rounded-md bg-red-50 px-3 py-2 font-medium text-red-800 ring-1 ring-red-200"><Icon name="info" className="mt-0.5 h-4 w-4" />Už kritinių ribų ({limitText({ ...j, humidity_max: null })}). Įrašas bus pažymėtas nukrypimu – pastabose nurodykite koregavimo veiksmus.</span>
+                  : hasLimits ? <span className="inline-flex items-center gap-2 rounded-md bg-green-50 px-3 py-2 font-medium text-green-800 ring-1 ring-green-200"><Icon name="check" className="h-4 w-4" />Ribose ({limitText({ ...j, humidity_max: null })})</span> : null}
+            </div>
           </div>
         )}
-        {out && <p className="text-sm font-medium text-red-700">⚠ Temperatūra už kritinių ribų – įrašas bus pažymėtas kaip nukrypimas. Pastabose nurodykite koregavimo veiksmus.</p>}
         {(j.fields ?? []).length > 0 && (
           <div className="grid gap-4 md:grid-cols-4">
             {(j.fields ?? []).map((f) => (
               <Field key={f.key} label={f.label}>
                 {f.type === 'select'
                   ? <select className={inputCls} value={data[f.key] ?? ''} onChange={(e) => setData({ ...data, [f.key]: e.target.value })}><option value="">—</option>{(f.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}</select>
-                  : <input className={inputCls} inputMode={f.type === 'number' ? 'decimal' : undefined} maxLength={255} value={data[f.key] ?? ''} onChange={(e) => setData({ ...data, [f.key]: e.target.value })} />}
+                  : <>
+                    <input className={inputCls} list={f.options?.length ? `dl-jf-${j.id}-${f.key}` : undefined} inputMode={f.type === 'number' ? 'decimal' : undefined} maxLength={255} value={data[f.key] ?? ''} onChange={(e) => setData({ ...data, [f.key]: e.target.value })} />
+                    {f.options?.length ? <datalist id={`dl-jf-${j.id}-${f.key}`}>{f.options.map((o) => <option key={o} value={o} />)}</datalist> : null}
+                  </>}
               </Field>
             ))}
           </div>
@@ -294,25 +532,25 @@ function EntryForm({ j, workers, onSaved }: { j: Journal; workers: string[]; onS
           j.items.length === 0
             ? <p className="text-sm text-amber-800">Šiam žurnalui dar nėra objektų – pridėkite juos „Nustatymuose“.</p>
             : (
-              <div className="overflow-x-auto rounded-lg ring-1 ring-stone-200">
-                <div className="flex items-center justify-between bg-[#f8f1e7] px-3 py-2 text-sm">
-                  <span>Pažymėkite vertinimą tik patikrintiems objektams.</span>
-                  <button type="button" className="font-semibold text-amber-800 hover:underline" onClick={allOk}>Visiems „{results[0]}“</button>
+              <div className="overflow-x-auto rounded-lg border border-[var(--line)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-soft)] bg-[var(--paper)] px-3 py-2 text-sm">
+                  <span className="text-stone-600">Pažymėkite tik patikrintus objektus · <b className="text-stone-900 tabular-nums">{Object.values(res).filter(Boolean).length}</b> iš {j.items.length}</span>
+                  <button type="button" className="rounded-md bg-[var(--ok)] px-3 py-1 text-[13px] font-medium text-white hover:bg-green-800" onClick={allOk}>Visiems „{results[0]}“</button>
                 </div>
                 <table className="w-full text-sm">
                   <tbody>
                     {sections.map((s) => (
-                      <Fragment key={`s-${s}`}>{s && <tr className="bg-stone-50"><td colSpan={4} className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-stone-600">{s}</td></tr>}
+                      <Fragment key={`s-${s}`}>{s && <tr className="bg-[#FDFBF7]"><td colSpan={4} className="px-3 pt-3 pb-1 text-[10.5px] font-semibold tracking-[0.12em] text-[var(--crust)] uppercase">{s}</td></tr>}
                         {j.items.filter((i) => (i.section ?? '') === s).map((i) => (
-                          <tr key={i.id} className="border-t border-stone-100 [&>td]:px-3 [&>td]:py-1.5">
-                            <td>{i.name}{i.frequency && <span className="ml-2 text-xs text-stone-500">{i.frequency}</span>}</td>
+                          <tr key={i.id} className={`border-t border-[var(--line-soft)] hover:bg-[#FDFBF7] [&>td]:px-3 [&>td]:py-2 ${res[i.id] && resultTone(res[i.id]) === 'red' ? 'bg-red-50' : ''}`}>
+                            <td className="leading-snug">{i.name}{i.frequency && <span className="ml-2 whitespace-nowrap rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs text-stone-600">{i.frequency}</span>}</td>
                             {i.qty != null && <td className="w-28 text-right text-xs text-stone-500">turi būti {i.qty}</td>}
                             {i.qty != null && <td className="w-24"><input type="number" min="0" className={`${inputCls} text-right`} placeholder="yra" value={qty[i.id] ?? ''} onChange={(e) => setQty({ ...qty, [i.id]: e.target.value })} /></td>}
                             <td className="w-[340px]" colSpan={i.qty != null ? 1 : 3}>
-                              <span className="flex flex-wrap gap-1">
+                              <span className="inline-flex rounded-md border border-[var(--line)] bg-white p-0.5">
                                 {results.map((r) => (
-                                  <button key={r} type="button" onClick={() => setRes({ ...res, [i.id]: res[i.id] === r ? '' : r })}
-                                    className={`rounded px-2 py-0.5 text-xs ring-1 ${res[i.id] === r ? (resultTone(r) === 'red' ? 'bg-red-100 ring-red-300 font-semibold' : resultTone(r) === 'amber' ? 'bg-amber-100 ring-amber-300 font-semibold' : 'bg-green-100 ring-green-300 font-semibold') : 'bg-white ring-stone-200'}`}>{r}</button>
+                                  <button key={r} type="button" onClick={() => setRes({ ...res, [i.id]: res[i.id] === r ? '' : r })} aria-pressed={res[i.id] === r}
+                                    className={`min-w-24 rounded px-3 py-1 text-[13px] transition-colors ${res[i.id] === r ? (resultTone(r) === 'red' ? 'bg-red-700 font-medium text-white' : resultTone(r) === 'amber' ? 'bg-amber-500 font-medium text-white' : 'bg-[var(--ok)] font-medium text-white') : 'text-stone-600 hover:bg-[var(--paper)]'}`}>{r}</button>
                                 ))}
                               </span>
                             </td>
@@ -324,8 +562,11 @@ function EntryForm({ j, workers, onSaved }: { j: Journal; workers: string[]; onS
               </div>
             )
         )}
-        <Field label="Pastabos / koregavimo veiksmai"><input className={inputCls} maxLength={255} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-        <div className="flex justify-end"><button className={btnCls} disabled={busy}>{busy ? 'Saugoma…' : 'Išsaugoti įrašą'}</button></div>
+        <Field label="Pastabos / koregavimo veiksmai"><input className={inputCls} maxLength={255} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={j.kind === 'temperature' ? 'pvz. pakoreguotas termostatas, po 30 min. 4,2 °C' : ''} /></Field>
+        <div className="flex items-center justify-end gap-3">
+          {saved && !busy && <span role="status" className="text-sm text-green-800">Įrašas išsaugotas.</span>}
+          <button className={btnCls} disabled={busy}>{busy ? 'Saugoma…' : 'Išsaugoti įrašą'}</button>
+        </div>
         <Err msg={err} />
       </form>
     </Card>
@@ -335,14 +576,14 @@ function EntryForm({ j, workers, onSaved }: { j: Journal; workers: string[]; onS
 // ================= Nustatymai =================
 
 function JournalSettings({ j, onSaved }: { j: Journal; onSaved: () => void }) {
-  const [f, setF] = useState({ name: j.name, frequency: j.frequency ?? '', location: j.location ?? '', temp_min: j.temp_min?.toString() ?? '', temp_max: j.temp_max?.toString() ?? '', humidity_max: j.humidity_max?.toString() ?? '', notes: j.notes ?? '' })
+  const [f, setF] = useState({ name: j.name, frequency: j.frequency ?? '', location: j.location ?? '', temp_min: j.temp_min?.toString() ?? '', temp_max: j.temp_max?.toString() ?? '', humidity_max: j.humidity_max?.toString() ?? '', records_humidity: !!j.records_humidity, notes: j.notes ?? '' })
   const [it, setIt] = useState({ section: '', name: '', frequency: '', qty: '' })
   const [err, setErr] = useState<string | null>(null)
   const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')))
   const save = async (e: FormEvent) => {
     e.preventDefault(); setErr(null)
     try {
-      await updateJournal(j.id, { name: f.name.trim(), frequency: f.frequency.trim() || null, location: f.location.trim() || null, temp_min: num(f.temp_min), temp_max: num(f.temp_max), humidity_max: num(f.humidity_max), notes: f.notes.trim() || null })
+      await updateJournal(j.id, { name: f.name.trim(), frequency: f.frequency.trim() || null, location: f.location.trim() || null, temp_min: num(f.temp_min), temp_max: num(f.temp_max), humidity_max: num(f.humidity_max), records_humidity: f.records_humidity, notes: f.notes.trim() || null })
       onSaved()
     } catch (e2) { setErr(errText(e2)) }
   }
@@ -353,7 +594,7 @@ function JournalSettings({ j, onSaved }: { j: Journal; onSaved: () => void }) {
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); onSaved() } catch (e) { setErr(errText(e)) } }
 
   return (
-    <div className="no-print mt-4 grid gap-4 border-t border-stone-200 pt-4">
+    <div className="no-print grid gap-4 rounded-lg border border-[var(--line)] bg-[#FDFBF7] p-4">
       <form onSubmit={save} className="grid gap-3 md:grid-cols-3">
         <Field label="Pavadinimas"><input className={inputCls} maxLength={200} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
         <Field label="Dažnumas"><input className={inputCls} maxLength={120} value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value })} /></Field>
@@ -362,6 +603,7 @@ function JournalSettings({ j, onSaved }: { j: Journal; onSaved: () => void }) {
           <Field label="Kritinė riba nuo, °C"><input className={inputCls} inputMode="decimal" value={f.temp_min} onChange={(e) => setF({ ...f, temp_min: e.target.value })} /></Field>
           <Field label="Kritinė riba iki, °C"><input className={inputCls} inputMode="decimal" value={f.temp_max} onChange={(e) => setF({ ...f, temp_max: e.target.value })} /></Field>
           <Field label="Didžiausia drėgmė, %"><input className={inputCls} inputMode="decimal" value={f.humidity_max} onChange={(e) => setF({ ...f, humidity_max: e.target.value })} /></Field>
+          <label className="flex items-center gap-2 text-sm text-stone-700 md:col-span-3"><input type="checkbox" checked={f.records_humidity} onChange={(e) => setF({ ...f, records_humidity: e.target.checked })} /> Registruoti oro drėgmę (ir be ribos)</label>
         </>}
         <div className="md:col-span-3"><Field label="Pastabos"><textarea className={`${inputCls} min-h-16`} maxLength={2000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field></div>
         <div className="md:col-span-3"><button className={btnCls}>Išsaugoti nustatymus</button></div>
@@ -405,11 +647,11 @@ function DeviationsView({ journals, cech, from, to, onOpen }: { journals: Journa
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { getJournalEntries({ cech: cech || undefined, from, to }).then((r) => setAll(r.data)).catch((e) => setErr(errText(e))) }, [cech, from, to])
   const dev = all.filter((r) => r.is_deviation)
-  const days = workdays(from, to)
   const gaps = journals.filter((j) => j.kind === 'temperature' && j.is_active).map((j) => {
     const have = new Set(all.filter((r) => r.journal_id === j.id).map((r) => r.entry_date.slice(0, 10)))
-    return { id: j.id, j, missing: days.filter((d) => !have.has(d)) }
+    return { id: j.id, j, missing: missingDays(j, have, from, to) }
   }).filter((g) => g.missing.length)
+  const notStarted = journals.filter((j) => j.kind === 'temperature' && j.is_active && !j.first_entry_date)
 
   return (
     <div className="grid gap-6">
@@ -439,7 +681,12 @@ function DeviationsView({ journals, cech, from, to, onOpen }: { journals: Journa
             { header: 'Datos', render: (g) => <span className="text-xs">{g.missing.map((d) => d.slice(5).replace('-', '.')).join(', ')}</span> },
           ]}
         />
-        <p className="mt-2 text-xs text-stone-500">Tikrinamos darbo dienos (pirmadienis–penktadienis) iki šiandien. Elektroniniai įrašai pradedami vesti nuo įdiegimo dienos – ankstesni įrašai lieka popieriniuose žurnaluose.</p>
+        {notStarted.length > 0 && (
+          <p className="mt-3 text-sm text-stone-700">Dar nepradėti vesti ({notStarted.length}): {notStarted.map((j) => (
+            <button key={j.id} type="button" className="mr-2 text-amber-800 hover:underline" onClick={() => onOpen(j.id)}>{j.code}</button>
+          ))}</p>
+        )}
+        <p className="mt-2 text-xs text-stone-500">Tikrinamos darbo dienos (pirmadienis–penktadienis) nuo pirmo elektroninio įrašo iki šiandien. Senų popierinių žurnalų įrašai į sistemą nekeliami – vedama nuo dabar.</p>
       </Card>
     </div>
   )

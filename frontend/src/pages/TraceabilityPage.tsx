@@ -103,6 +103,27 @@ export default function TraceabilityPage() {
           <Card icon="truck" title="Susijusių L savaičių produkto judėjimai">
             <Table cols={mvCols} rows={bRes.movements} empty="Nėra judėjimų" />
           </Card>
+          {(bRes.egg_sources?.length ?? 0) > 0 && (
+            <Card icon="chef" title="Kiaušinių masė paruošta iš kiaušinių partijų">
+              <Table rows={(bRes.egg_sources ?? []).map((s, i) => ({ ...s, id: i }))} cols={[
+                { header: 'Mušimas', render: (s) => <>{s.breaking}<span className="block text-xs text-stone-500">{s.date}</span></> },
+                { header: 'Kiaušinių partija', render: (s) => <b>{s.batch_number}</b> },
+                { header: 'Tiekėjas', render: (s) => s.supplier ?? '—' },
+                { header: 'Sunaudota, vnt.', align: 'right', render: (s) => s.qty_vnt.toLocaleString('lt-LT') },
+              ]} />
+            </Card>
+          )}
+          {(bRes.egg_mass?.length ?? 0) > 0 && (
+            <Card icon="chef" title="Iš šios kiaušinių partijos paruošta masė">
+              <Table rows={(bRes.egg_mass ?? []).map((s, i) => ({ ...s, id: i }))} cols={[
+                { header: 'Mušimas', render: (s) => <>{s.breaking}<span className="block text-xs text-stone-500">{s.date}</span></> },
+                { header: 'Sunaudota, vnt.', align: 'right', render: (s) => s.qty_vnt.toLocaleString('lt-LT') },
+                { header: 'Masės partija', render: (s) => <b>{s.mass_batch_number}</b> },
+                { header: 'Masė (dalis), kg', align: 'right', render: (s) => fmtKg(s.mass_kg) },
+              ]} />
+              <p className="mt-2 text-xs text-stone-500">Masės partijos panaudojimą gamyboje matysite įvedę masės partijos Nr. į paiešką.</p>
+            </Card>
+          )}
         </div>
       )}
     </div>

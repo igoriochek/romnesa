@@ -107,6 +107,8 @@ export interface RawMaterial {
   code: string | null
   /** Pragmos Nom. Nr. (eksportui) */
   pragma_code?: string | null
+  /** Pragmos kiekis = sistemos kiekis × koeficientas (kai matai skiriasi) */
+  pragma_factor?: number | null
   name: string
   unit: string
   requires_batch: boolean
@@ -116,6 +118,8 @@ export interface RawMaterial {
 export interface Warehouse {
   id: number
   name: string
+  /** atitinkamas sandėlis Pragmoje (pvz. „Ignalinos sandėlys“, „Pagaminta produkcija“) */
+  pragma_warehouse?: string | null
   is_active: boolean
 }
 
@@ -140,6 +144,7 @@ export interface PackedProduct {
   weight_from_kg: number | null
   weight_to_kg: number | null
   is_active: boolean
+  pragma_code?: string | null
 }
 
 export interface LWeek {
@@ -176,6 +181,7 @@ export interface MaterialBatch {
   warehouse_id: number | null
   batch_number: string
   qty_received_kg: number
+  weighed_mass_kg?: number | string | null  // vnt. apskaitomos žaliavos (kiaušinių) pasverta masė
   unit_cost_eur: number | null  // savikaina, EUR/kg
   supplier: string | null
   invoice_number: string | null
@@ -254,7 +260,7 @@ export interface MaterialOutflow {
   outflow_date: string
   material_batch_id: number
   qty_kg: number
-  outflow_type: 'transfer' | 'writeoff' | 'kitchen'
+  outflow_type: 'transfer' | 'writeoff' | 'kitchen' | 'egg_breaking' | 'employee_sale'
   reason: WriteoffReason | null
   writeoff_act_id: number | null
   destination: string | null
@@ -297,7 +303,7 @@ export const createWriteoffAct = (data: object) => api.post<WriteoffAct>('/write
 export interface ProductMovement {
   id: number
   movement_date: string
-  movement_type: 'pack_in' | 'move' | 'ship_out' | 'repack'
+  movement_type: 'pack_in' | 'move' | 'ship_out' | 'repack' | 'employee_sale' | 'restaurant'
   l_week_id: number
   packed_product_id: number
   qty_units: number
@@ -375,6 +381,10 @@ export interface TraceBatchResult {
   batch: MaterialBatch & { balance_kg: number }
   usages: MaterialUsage[]
   movements: ProductMovement[]
+  /** kiaušinių masės partija <- sveikų kiaušinių partijos */
+  egg_sources?: { breaking: string; date: string; batch_id: number; batch_number: string; supplier: string | null; qty_vnt: number }[]
+  /** sveikų kiaušinių partija -> pagaminta kiaušinių masė */
+  egg_mass?: { breaking: string; date: string; qty_vnt: number; mass_batch_id: number; mass_batch_number: string; mass_kg: number | null }[]
 }
 
 export interface User {
@@ -529,6 +539,8 @@ export const OUTFLOW_TYPES = {
   kitchen: 'Perdavimas virtuvei',
 } as const
 export type OutflowType = keyof typeof OUTFLOW_TYPES
+/** Automatiniai žaliavų nurašymai (kuriami kitose skiltyse). */
+export const AUTO_OUTFLOW_TYPES: Record<string, string> = { egg_breaking: 'Kiaušinių mušimas', employee_sale: 'Pardavimas darbuotojui' }
 
 export interface PackagingMaterial {
   id: number
@@ -537,6 +549,7 @@ export interface PackagingMaterial {
   unit: string
   kind: 'item' | 'box' | 'overlay'
   pack_qty: number | null
+  pragma_factor?: number | null
   sort_order?: number
   is_active: boolean
 }
@@ -854,6 +867,8 @@ export interface Vehicle {
   plate: string
   fuel_type: string
   fuel_norm_l100: number
+  /** žiemos norma (gruodis–vasaris) */
+  fuel_norm_winter_l100: number | null
   initial_odometer: number
   initial_fuel_l: number
   default_driver: string | null
@@ -896,7 +911,7 @@ export interface TripSheetInput {
   fuel_doc: string | null
   notes: string | null
 }
-export interface TripDefaults { has_previous: boolean; odometer_start: number; fuel_start_l: number; fuel_norm_l100: number; driver: string | null }
+export interface TripDefaults { has_previous: boolean; odometer_start: number; fuel_start_l: number; fuel_norm_l100: number; winter?: boolean; driver: string | null }
 export interface FuelBalanceRow {
   vehicle: Pick<Vehicle, 'id' | 'make' | 'plate' | 'fuel_type' | 'fuel_norm_l100'>
   sheets: number
@@ -934,6 +949,8 @@ export interface PragmaLine {
   qty: number
   unit: string
   price: number | null
+  /** Pragmos mato koeficientas (null - matas sutampa) */
+  factor?: number | null
   locked?: boolean
 }
 export interface PragmaDoc {
@@ -951,13 +968,24 @@ export interface PragmaDoc {
 export interface PragmaPurchases { documents: PragmaDoc[]; skipped: (PragmaLine & { reason: string })[] }
 export interface SupplierCode { id: number | null; name: string; company_code: string | null; correspondence?: string | null; pragma_code?: string | null; pragma_match?: string | null }
 export interface CompanyMatch { code: string | null; source: 'manual' | 'pragma' | 'ambiguous' | null; matched: string | null }
-export interface CompaniesInfo { total: number; with_code: number; updated_at: string | null }
+export interface CompaniesInfo { total: number; with_code: number; customers?: number; updated_at: string | null; added?: number; updated?: number }
+export interface CompanyRow { id: number; short_name: string; name: string | null; company_code: string | null; vat_code: string | null; country: string | null; is_customer: boolean }
+export interface CompanyImportRow { short_name: string; name: string | null; company_code: string | null; vat_code?: string | null; country?: string | null }
+export interface PragmaProduct {
+  id: number; code: string; name: string; group_name: string | null; unit: 'kg' | 'vnt' | null; period: string | null
+  qty: number | null; avg_price_vat: number | null; sum_vat: number | null; sum_novat: number | null
+}
+export interface PragmaProductsData { products: PragmaProduct[]; packed: { id: number; name: string; pragma_code: string | null; is_active: boolean }[] }
+export type PragmaProductInput = Omit<PragmaProduct, 'id' | 'period'>
 export const getPragmaPurchases = (params: { from: string; to: string; packaging?: 0 | 1 }) => api.get<PragmaPurchases>('/pragma/purchases', { params })
 export const getSuppliers = () => api.get<SupplierCode[]>('/pragma/suppliers')
 export const saveSupplier = (data: { name: string; company_code?: string | null; correspondence?: string | null }) => api.put<SupplierCode>('/pragma/suppliers', data)
 export const getCompaniesInfo = () => api.get<CompaniesInfo>('/pragma/companies')
-export const importCompanies = (rows: { short_name: string; name: string | null; company_code: string | null }[], replace: boolean) =>
-  api.post<CompaniesInfo>('/pragma/companies/import', { rows, replace })
+export const importCompanies = (rows: CompanyImportRow[], opts: { replace?: boolean; merge?: boolean; customers?: boolean }) =>
+  api.post<CompaniesInfo>('/pragma/companies/import', { rows, ...opts })
+export const searchCompanies = (q: string, customers: boolean) => api.get<CompanyRow[]>('/pragma/companies/search', { params: { q, customers: customers ? 1 : 0 } })
+export const getPragmaProducts = () => api.get<PragmaProductsData>('/pragma/products')
+export const importPragmaProducts = (rows: PragmaProductInput[], period: string | null) => api.post<PragmaProductsData>('/pragma/products/import', { rows, period })
 export const matchCompanies = (names: string[]) => api.post<Record<string, CompanyMatch>>('/pragma/companies/match', { names })
 export const setBatchPrice = (data: { kind: 'material' | 'packaging'; batch_id: number; unit_cost_eur: number | null }) => api.put('/pragma/price', data)
 
@@ -1008,7 +1036,7 @@ export const deleteIntermediateDistribution = (id: number) => api.delete(`/inter
 
 // ---------- Maisto saugos (RVASVT) žurnalai ----------
 export type JournalKind = 'temperature' | 'checklist' | 'log'
-export interface JournalField { key: string; label: string; type: 'text' | 'number' | 'select'; options?: string[] }
+export interface JournalField { key: string; label: string; type: 'text' | 'number' | 'select'; options?: string[]; default?: string }
 export interface JournalItem { id: number; journal_id: number; section: string | null; name: string; frequency: string | null; qty: number | null; sort_order: number }
 export interface Journal {
   id: number
@@ -1022,6 +1050,7 @@ export interface Journal {
   temp_min: number | null
   temp_max: number | null
   humidity_max: number | null
+  records_humidity?: boolean
   fields: JournalField[] | null
   results: string[] | null
   notes: string | null
@@ -1030,6 +1059,9 @@ export interface Journal {
   period_entries: number
   period_deviations: number
   last_entry_date: string | null
+  /** pirmo elektroninio įrašo data (nuo jos skaičiuojamos neužpildytos dienos) */
+  first_entry_date?: string | null
+  today_entries?: number
 }
 export interface JournalEntry {
   id: number
@@ -1063,7 +1095,7 @@ export interface JournalEntryInput {
 }
 export interface StorageCondition { id: number; product_group: string; temperature: string | null; humidity: string | null; other: string | null }
 export const getJournals = (params: { from: string; to: string }) => api.get<Journal[]>('/journals', { params })
-export const updateJournal = (id: number, data: Partial<Pick<Journal, 'name' | 'frequency' | 'location' | 'temp_min' | 'temp_max' | 'humidity_max' | 'notes' | 'is_active'>>) => api.put<Journal>(`/journals/${id}`, data)
+export const updateJournal = (id: number, data: Partial<Pick<Journal, 'name' | 'frequency' | 'location' | 'temp_min' | 'temp_max' | 'humidity_max' | 'records_humidity' | 'notes' | 'is_active'>>) => api.put<Journal>(`/journals/${id}`, data)
 export const addJournalItem = (journalId: number, data: { section: string | null; name: string; frequency: string | null; qty: number | null }) => api.post<JournalItem>(`/journals/${journalId}/items`, data)
 export const updateJournalItem = (id: number, data: Partial<Pick<JournalItem, 'section' | 'name' | 'frequency' | 'qty'>>) => api.put<JournalItem>(`/journal-items/${id}`, data)
 export const deleteJournalItem = (id: number) => api.delete(`/journal-items/${id}`)
@@ -1073,3 +1105,164 @@ export const saveJournalEntry = (data: JournalEntryInput) => api.post<JournalEnt
 export const lockJournalEntry = (id: number) => api.post<JournalEntry>(`/journal-entries/${id}/lock`)
 export const deleteJournalEntry = (id: number) => api.delete(`/journal-entries/${id}`)
 export const getStorageConditions = () => api.get<StorageCondition[]>('/storage-conditions')
+
+// ---- Pirkimo sąskaitos (skenavimas, atpažinimas, patvirtinimas -> partijos) ----
+export type InvoiceLineKind = 'material' | 'packaging' | 'service' | 'other'
+export interface PurchaseInvoiceLine {
+  id?: number
+  kind: InvoiceLineKind
+  raw_material_id: number | null
+  packaging_material_id: number | null
+  supplier_item_code: string | null
+  description: string
+  qty: number
+  unit: string | null
+  /** kiekis sistemos matu (žaliavoms - kg) */
+  qty_stock: number | null
+  unit_price: number | null
+  discount_pct: number | null
+  line_net: number
+  vat_rate: number
+  batch_number: string | null
+  expiry_date: string | null
+  warehouse_id: number | null
+  material_batch_id?: number | null
+  packaging_batch_id?: number | null
+  raw_material?: { id: number; name: string } | null
+  packaging_material?: { id: number; name: string; unit: string } | null
+}
+export interface PurchaseInvoice {
+  id: number
+  supplier_name: string
+  supplier_code: string | null
+  supplier_vat: string | null
+  number: string
+  invoice_date: string
+  due_date: string | null
+  currency: string
+  net: number
+  vat: number
+  gross: number
+  status: 'draft' | 'confirmed'
+  source: 'manual' | 'scan' | 'import'
+  file_name: string | null
+  file_mime: string | null
+  has_file: boolean
+  ocr_text?: string | null
+  notes: string | null
+  is_locked: boolean
+  lines_count?: number
+  lines?: PurchaseInvoiceLine[]
+}
+export type PurchaseInvoiceInput = Omit<PurchaseInvoice, 'id' | 'status' | 'source' | 'file_name' | 'file_mime' | 'has_file' | 'is_locked' | 'lines_count' | 'lines' | 'currency'> & {
+  currency?: string; source?: 'manual' | 'scan'; lines: PurchaseInvoiceLine[]
+}
+export interface InvoiceSupplierSummary { supplier_name: string; invoices: number; net: number; vat: number; gross: number; drafts: number }
+
+export const getPurchaseInvoices = (params: { from?: string; to?: string; status?: string; q?: string }) =>
+  api.get<PurchaseInvoice[]>('/purchase-invoices', { params })
+export const getPurchaseInvoice = (id: number) => api.get<PurchaseInvoice>(`/purchase-invoices/${id}`)
+export const getInvoiceSummary = (from: string, to: string) => api.get<InvoiceSupplierSummary[]>('/purchase-invoices/summary', { params: { from, to } })
+export const lookupInvoiceSupplier = (params: { code?: string; name?: string }) =>
+  api.get<{ code: string | null; name: string | null; vat: string | null }>('/purchase-invoices/supplier', { params })
+/** Sąskaita su failu (multipart): duomenys JSON lauke „data“. */
+export function savePurchaseInvoice(data: Partial<PurchaseInvoiceInput>, file?: Blob | null, fileName?: string, id?: number) {
+  const fd = new FormData()
+  fd.append('data', JSON.stringify(data))
+  if (file) fd.append('file', file, fileName ?? 'saskaita.jpg')
+  return api.post<PurchaseInvoice>(id ? `/purchase-invoices/${id}` : '/purchase-invoices', fd)
+}
+export const getPurchaseInvoiceFile = (id: number) => api.get<Blob>(`/purchase-invoices/${id}/file`, { responseType: 'blob' })
+export const confirmPurchaseInvoice = (id: number) => api.post<PurchaseInvoice>(`/purchase-invoices/${id}/confirm`)
+export const unconfirmPurchaseInvoice = (id: number) => api.post<PurchaseInvoice>(`/purchase-invoices/${id}/unconfirm`)
+export const lockPurchaseInvoice = (id: number) => api.post<PurchaseInvoice>(`/purchase-invoices/${id}/lock`)
+export const deletePurchaseInvoice = (id: number) => api.delete(`/purchase-invoices/${id}`)
+
+// ---- Kiaušinių apskaita (mušimas: sveiki kiaušiniai vnt. -> masė kg) ----
+export interface EggBatchRow { id: number; batch_number: string; received_date: string; expiry_date: string; supplier: string | null; qty: number; balance: number; unit_cost_eur: number | null; usable: boolean; weighed_mass_kg?: number | null; egg_kg?: number }
+export interface EggStock {
+  whole: { material: { id: number; name: string; unit: string }; batches: EggBatchRow[] }
+  mass: { material: { id: number; name: string; unit: string }; batches: EggBatchRow[] }
+  bucket_kg: number
+  egg_kg_default?: number
+  payroll_operation: { id: number; name: string; unit: string } | null
+}
+export interface EggBreaking {
+  id: number; number: string; break_date: string; worker_id: number | null; worker?: { id: number; name: string } | null
+  eggs_count: number; buckets_full: number; bucket_kg: number; extra_kg: number; mass_kg: number; expected_mass_kg?: number | null; shells_kg: number | null
+  avg_egg_g: number | null; cost_eur: number | null; mass_batch_id: number | null; work_entry_id: number | null; notes: string | null; is_locked: boolean
+  sources: { id: number; material_batch_id: number; qty: number; batch?: { id: number; batch_number: string; supplier: string | null; expiry_date: string } }[]
+  mass_batch?: { id: number; batch_number: string; expiry_date: string } | null
+}
+export interface EggBreakingInput {
+  break_date: string; worker_id: number | null; eggs_count: number; buckets_full: number; bucket_kg: number; extra_kg: number
+  shells_kg: number | null; expiry_date?: string | null; notes: string | null; payroll: boolean; sources?: { material_batch_id: number; qty: number }[]
+}
+export const getEggStock = (date?: string) => api.get<EggStock>('/eggs/stock', { params: { date } })
+export const getEggBreakings = (params: { from?: string; to?: string }) => api.get<EggBreaking[]>('/eggs/breakings', { params })
+export const saveEggBreaking = (data: EggBreakingInput) => api.post<EggBreaking>('/eggs/breakings', data)
+export const lockEggBreaking = (id: number) => api.post<EggBreaking>(`/eggs/breakings/${id}/lock`)
+export const deleteEggBreaking = (id: number) => api.delete(`/eggs/breakings/${id}`)
+
+// ---- Darbuotojų pirkimai ----
+export type ReceiptLineKind = 'material' | 'product' | 'other'
+export interface EmployeeReceiptLine {
+  id?: number; kind: ReceiptLineKind; raw_material_id: number | null; packed_product_id: number | null; warehouse_id: number | null
+  description: string; qty: number; unit: string; price_eur: number; amount_eur?: number
+  stock?: { outflow_id?: number; movement_id?: number; batch?: string; qty?: number; units?: number; kg?: number }[] | null
+}
+export interface EmployeeReceipt {
+  id: number; number: string; receipt_date: string; worker_id: number; worker?: { id: number; name: string }
+  issued_by: string; payment_method: 'salary' | 'cash'; paid_at: string | null; total_eur: number
+  status: 'active' | 'annulled'; annulled_at: string | null; annul_reason: string | null; notes: string | null; is_locked: boolean
+  lines: EmployeeReceiptLine[]
+}
+export interface SaleCatalogItem {
+  kind: 'material' | 'product'; id: number; name: string; unit: string; price: number | null; price_id: number | null
+  stock?: number; cost?: number | null; unit_kg?: number | null; stock_units?: number; stock_kg?: number
+}
+export interface EmployeeSummaryRow { worker_id: number; worker: string; salary: number; cash: number; cash_unpaid: number; total: number; receipts: number; unlocked_salary: number }
+export const getEmployeeReceipts = (params: { from?: string; to?: string; worker_id?: number; method?: string; status?: string }) =>
+  api.get<EmployeeReceipt[]>('/employee-receipts', { params })
+export const getSaleCatalog = () => api.get<{ materials: SaleCatalogItem[]; products: SaleCatalogItem[]; next_number: string }>('/employee-receipts/catalog')
+export const saveEmployeeReceipt = (data: { receipt_date: string; worker_id: number; issued_by: string; payment_method: 'salary' | 'cash'; notes: string | null; lines: EmployeeReceiptLine[] }) =>
+  api.post<EmployeeReceipt>('/employee-receipts', data)
+export const annulEmployeeReceipt = (id: number, reason: string) => api.post<EmployeeReceipt>(`/employee-receipts/${id}/annul`, { reason })
+export const markReceiptPaid = (id: number) => api.post<EmployeeReceipt>(`/employee-receipts/${id}/paid`)
+export const lockEmployeeReceipt = (id: number) => api.post<EmployeeReceipt>(`/employee-receipts/${id}/lock`)
+export const lockReceiptPeriod = (from: string, to: string) => api.post<{ locked: number }>('/employee-receipts/lock-period', { from, to })
+export const getEmployeeSummary = (from: string, to: string) => api.get<EmployeeSummaryRow[]>('/employee-receipts/summary', { params: { from, to } })
+export const saveEmployeePrice = (data: { kind: 'material' | 'product'; raw_material_id?: number; packed_product_id?: number; unit: string; price_eur: number | null }) =>
+  api.post('/employee-prices', data)
+
+// ---- Restorano pardavimai ----
+export interface RestaurantLine {
+  id: number; presta_code: string | null; presta_name: string; qty: number; unit: string; workshop: 'sakociai' | 'kulinarija' | null
+  packed_product_id: number | null; packed_product?: { id: number; name: string } | null
+  stock?: { movement_id: number; l_week_id: number; warehouse_id: number; units: number; kg: number }[] | null
+  stock_units?: number | null; stock_kg?: number | null
+}
+export interface RestaurantPeriod {
+  id: number; period: string; doc_date: string; doc_number: string; source_name: string | null; imported_at: string | null
+  status: 'draft' | 'posted'; posted_at: string | null; warehouse_id: number | null; notes: string | null; lines_count?: number; lines?: RestaurantLine[]
+}
+export const getRestaurantPeriods = () => api.get<RestaurantPeriod[]>('/restaurant')
+export const getRestaurantPeriod = (period: string) => api.get<RestaurantPeriod>(`/restaurant/${period}`)
+export const getRestaurantProducts = () => api.get<{ id: number; name: string }[]>('/restaurant/products')
+export const importRestaurant = (data: { period: string; doc_date?: string; source_name?: string; rows: { code: string | null; name: string; qty: number; unit: string }[] }) =>
+  api.post<RestaurantPeriod>('/restaurant/import', data)
+export const mapRestaurantLine = (id: number, data: { workshop: string; packed_product_id: number | null; qty?: number }) => api.post<RestaurantPeriod>(`/restaurant/lines/${id}`, data)
+export const postRestaurant = (period: string, warehouse_id: number | null) => api.post<RestaurantPeriod>(`/restaurant/${period}/post`, { warehouse_id })
+export const unpostRestaurant = (period: string) => api.post<RestaurantPeriod>(`/restaurant/${period}/unpost`)
+export const deleteRestaurant = (period: string) => api.delete(`/restaurant/${period}`)
+
+// ---- BLS: likučių patikra ir pristatymo planas ----
+export interface BlsPlanRow {
+  shop_id: number; shop: string | null; packed_product_id: number; product: string | null; calc_kg: number
+  check_date: string | null; check_kg: number | null; check_units: number | null; diff_kg: number | null
+  target_kg: number | null; suggest_kg: number | null; suggest_units: number | null; unit_kg: number | null
+}
+export const getBlsPlan = () => api.get<BlsPlanRow[]>('/intermediate/plan')
+export const saveBlsCheck = (data: { check_date: string; shop_id: number; rows: { packed_product_id: number; qty_kg: number | null; qty_units?: number | null }[] }) =>
+  api.post<{ saved: number }>('/intermediate/checks', data)
+export const saveBlsTarget = (data: { shop_id: number; packed_product_id: number; target_kg: number | null }) => api.post('/intermediate/targets', data)

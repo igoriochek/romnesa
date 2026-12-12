@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { errText, matchCompanies, saveSupplier, type CompanyMatch } from '../api'
 import { downloadCsv } from '../csv'
-import { CompaniesCard } from './PragmaSetupCards'
+import { CompaniesCard, PragmaProductsCard } from './PragmaSetupCards'
 import { Badge, Card, Err, Field, Table, btnCls, fmtEur, ghostBtnCls, inputCls } from '../ui'
 
 /**
@@ -211,8 +211,9 @@ function toCamt053(xml: string, codes: Record<string, string> = {}): { xml: stri
 
 /** Siūloma Pragmos standartinė korespondencija (pagal „Romnesos“ atsakymus 2026-11-29). */
 function suggestCorresp(r: BankRow): string {
-  if (r.fee) return 'Už Swedbank banko paslaugas'
-  if (r.dir === 'in') return '2.pirk. apmok. skola ( Swed)'
+  // pavadinimai tiksliai kaip Pragmoje (su dvigubais tarpais)
+  if (r.fee) return 'Už Swedbank  banko paslaugas'
+  if (r.dir === 'in') return '2.pirk. apmok. skola  ( Swed)'
   if (/MOKESČIŲ INSPEKCIJA|MOKESCIU INSPEKCIJA|\bVMI\b/i.test(r.party)) return 'Mokestis VMI – pagal mokestį (sąrašas žemiau)'
   if (/SODRA|SOCIALINIO DRAUDIMO/i.test(r.party)) return 'Soc. draudimas(per banką)'
   return '04. Apmokama tiekėjams HANSA-LTB'
@@ -369,7 +370,7 @@ export default function BankStatementPage() {
             )}
             <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
               {stmts.map((s, i) => (
-                <div key={i} className="rounded-lg bg-[#fbf7f2] px-4 py-3 text-sm ring-1 ring-stone-200 md:col-span-2">
+                <div key={i} className="rounded-lg bg-[#FAF9F7] px-4 py-3 text-sm ring-1 ring-stone-200 md:col-span-2">
                   <div className="font-semibold text-stone-900">{s.account || '—'} {s.owner && <span className="font-normal text-stone-500">· {s.owner}</span>}</div>
                   <div className="text-xs text-stone-500">{s.file} · {s.from || '?'} – {s.to || '?'} · operacijų {s.rows.length}</div>
                   {(s.opening != null || s.closing != null) && (
@@ -385,7 +386,7 @@ export default function BankStatementPage() {
                 { label: 'Sumokėta (išlaidos), €', value: fmtEur(total('out')), cls: 'text-red-800' },
                 { label: 'Skirtumas, €', value: fmtEur(total('in') - total('out')) },
               ].map((t) => (
-                <div key={t.label} className="rounded-lg bg-[#fbf7f2] px-4 py-3 ring-1 ring-stone-200">
+                <div key={t.label} className="rounded-lg bg-[#FAF9F7] px-4 py-3 ring-1 ring-stone-200">
                   <div className="text-xs font-medium uppercase tracking-wide text-stone-500">{t.label}</div>
                   <div className={`mt-1 text-xl font-bold tabular-nums ${t.cls ?? 'text-stone-900'}`}>{t.value}</div>
                 </div>
@@ -461,6 +462,7 @@ export default function BankStatementPage() {
       )}
 
       <CompaniesCard onChanged={() => setReload((x) => x + 1)} />
+      <PragmaProductsCard key={reload} />
     </div>
   )
 }

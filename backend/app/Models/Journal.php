@@ -16,6 +16,7 @@ class Journal extends Model
         'temp_min' => 'float',
         'temp_max' => 'float',
         'humidity_max' => 'float',
+        'records_humidity' => 'boolean',
         'fields' => 'array',
         'results' => 'array',
         'is_active' => 'boolean',

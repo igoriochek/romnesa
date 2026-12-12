@@ -47,6 +47,11 @@ class MovementController extends Controller
             'ship_out' => [...$data, 'warehouse_to_id' => null],
         };
 
+        // BLS aprašas: išvežant į tarpinį sandėlį išrašomas krovinio važtaraštis
+        if ($data['movement_type'] === 'ship_out' && ! empty($data['shop_id']) && trim((string) ($data['document_number'] ?? '')) === ''
+            && \App\Models\Shop::whereKey($data['shop_id'])->where('is_intermediate', true)->exists()) {
+            return response()->json(['message' => 'Išvežant į BLS įveskite krovinio važtaraščio Nr.'], 422);
+        }
         $errors = $this->validateMovement($data);
         if ($errors) {
             return response()->json(['message' => $errors], 422);
@@ -93,6 +98,11 @@ class MovementController extends Controller
         $movement = ProductMovement::findOrFail($id);
         if ($movement->is_locked) {
             return response()->json(['message' => 'Įrašas įspajamotas (užrakintas) – naikinti negalima.'], 423);
+        }
+        if (in_array($movement->movement_type, ['employee_sale', 'restaurant'], true)) {
+            $where = $movement->movement_type === 'employee_sale' ? '„Pardavimai → Darbuotojų pirkimai“ (anuliuokite kvitą)' : '„Pardavimai → Restorano pardavimai“ (atšaukite nurašymą)';
+
+            return response()->json(['message' => "Judėjimas sukurtas automatiškai – keiskite skiltyje {$where}."], 422);
         }
         if (\App\Models\Packing::where('product_movement_id', $movement->id)->orWhere('source_movement_id', $movement->id)->exists()) {
             return response()->json(['message' => 'Judėjimas sukurtas pakavimo metu – trinkite pakavimo įrašą skiltyje „Pakavimas“.'], 422);

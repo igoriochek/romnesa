@@ -85,6 +85,11 @@ class OutflowController extends Controller
         if ($outflow->is_locked) {
             return response()->json(['message' => 'Įrašas įspajamotas (užrakintas) – naikinti negalima.'], 423);
         }
+        if (isset(MaterialOutflow::AUTO_TYPES[$outflow->outflow_type])) {
+            $where = $outflow->outflow_type === 'egg_breaking' ? '„Kiaušiniai“' : '„Pardavimai → Darbuotojų pirkimai“ (anuliuokite kvitą)';
+
+            return response()->json(['message' => "Įrašas sukurtas automatiškai – keiskite skiltyje {$where}."], 422);
+        }
         if ($outflow->writeoffAct) {
             return response()->json(['message' => "Įrašas įtrauktas į nurašymo aktą {$outflow->writeoffAct->act_number} – pirma pašalinkite aktą."], 422);
         }

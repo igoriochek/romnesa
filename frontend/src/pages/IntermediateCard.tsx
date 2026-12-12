@@ -3,6 +3,7 @@ import {
   deleteIntermediateDistribution, errText, getIntermediateBalance, getIntermediateDistributions, lockIntermediateDistribution,
   saveIntermediateDistribution, type IntermediateBalanceRow, type IntermediateDistribution, type PackedProduct, type Shop,
 } from '../api'
+import BlsPlanCard from './BlsPlanCard'
 import { Badge, Card, Err, Field, Table, btnCls, fmtDate, fmtKg, inputCls, todayIso } from '../ui'
 
 /**
@@ -54,6 +55,7 @@ export default function IntermediateCard({ shops, packed, refreshKey }: { shops:
   }
 
   return (
+    <div className="grid gap-6">
     <div className="grid gap-6 xl:grid-cols-[1fr_420px]">
       <Card title="Tarpinis sandėlis (BLS) – likučiai" icon="box">
         <Table
@@ -131,6 +133,8 @@ export default function IntermediateCard({ shops, packed, refreshKey }: { shops:
           <Err msg={err} />
         </form>
       </Card>
+    </div>
+    <BlsPlanCard shops={inter} packed={packed} refreshKey={refreshKey} />
     </div>
   )
 }

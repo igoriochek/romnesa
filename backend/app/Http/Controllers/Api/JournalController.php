@@ -25,13 +25,17 @@ class JournalController extends Controller
             ->groupBy('journal_id')
             ->select('journal_id', DB::raw('COUNT(*) as entries'), DB::raw('SUM(is_deviation) as deviations'), DB::raw('MAX(entry_date) as last_date'))
             ->get()->keyBy('journal_id');
-        $last = JournalEntry::groupBy('journal_id')->select('journal_id', DB::raw('MAX(entry_date) as d'))->pluck('d', 'journal_id');
+        $span = JournalEntry::groupBy('journal_id')->select('journal_id', DB::raw('MIN(entry_date) as first_d'), DB::raw('MAX(entry_date) as last_d'))->get()->keyBy('journal_id');
+        $today = JournalEntry::where('entry_date', now()->toDateString())->groupBy('journal_id')->select('journal_id', DB::raw('COUNT(*) as c'))->pluck('c', 'journal_id');
 
         return Journal::with('items')->orderBy('cech')->orderBy('sort_order')->get()->map(fn ($j) => [
             ...$j->toArray(),
             'period_entries' => (int) ($stats[$j->id]->entries ?? 0),
             'period_deviations' => (int) ($stats[$j->id]->deviations ?? 0),
-            'last_entry_date' => $last[$j->id] ?? null,
+            'last_entry_date' => isset($span[$j->id]) ? substr((string) $span[$j->id]->last_d, 0, 10) : null,
+            // elektroninis žurnalas pradėtas vesti nuo pirmo įrašo – ankstesnės dienos neužpildytomis nelaikomos
+            'first_entry_date' => isset($span[$j->id]) ? substr((string) $span[$j->id]->first_d, 0, 10) : null,
+            'today_entries' => (int) ($today[$j->id] ?? 0),
         ]);
     }
 
@@ -70,7 +74,7 @@ class JournalController extends Controller
     {
         $d = $request->validate([
             'journal_id' => 'required|exists:journals,id',
-            'entry_date' => 'required|date|before_or_equal:today',
+            'entry_date' => 'required|date|before_or_equal:'.today('Europe/Vilnius')->toDateString(),
             'entry_time' => ['nullable', 'regex:/^\d{1,2}:\d{2}$/'],
             'temperature' => 'nullable|numeric|between:-60,150',
             'humidity' => 'nullable|numeric|between:0,100',
@@ -157,6 +161,7 @@ class JournalController extends Controller
             'temp_min' => 'nullable|numeric|between:-60,150',
             'temp_max' => 'nullable|numeric|between:-60,150',
             'humidity_max' => 'nullable|numeric|between:0,100',
+            'records_humidity' => 'sometimes|boolean',
             'notes' => 'nullable|string|max:2000',
             'is_active' => 'sometimes|boolean',
         ]);

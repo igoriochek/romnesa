@@ -83,7 +83,7 @@ export default function PackagingPage() {
   return (
     <div className="grid gap-6 lg:grid-cols-[240px_1fr] print-grid-1">
       <aside className="no-print self-start overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-stone-200">
-        <div className="flex items-center gap-3 bg-[#7a3410] px-4 py-3 text-lg font-bold text-white">
+        <div className="flex items-center gap-3 bg-[#3D2414] px-4 py-3 text-lg font-semibold text-white">
           <Icon name="box" className="h-6 w-6" /> Pakavimas
         </div>
         <nav className="grid gap-1 p-2">
@@ -404,7 +404,7 @@ function RegisterPacking({ specs, products, lweeks, warehouses, batches, materia
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-[#f3e9da] text-stone-800">
+                <tr className="bg-[#F1EEE8] text-stone-800">
                   <th className="w-8" />
                   <th className="px-2 py-2 text-left font-semibold">Pakuotės medžiaga</th>
                   <th className="px-2 py-2 font-semibold">Partija</th>
@@ -458,7 +458,7 @@ function RegisterPacking({ specs, products, lweeks, warehouses, batches, materia
               </tbody>
             </table>
           </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#fbf7f2] px-3 py-2.5">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#FAF9F7] px-3 py-2.5">
             <button type="button" className={addBtnCls}
               onClick={() => setLines((ls) => [...ls, { key: seq++, packaging_material_id: '', packaging_batch_id: '', qty: '', norm: null }])}>
               <Icon name="plus" /> Pridėti pakavimo medžiagą
@@ -908,7 +908,7 @@ function Specs({ specs, materials, reload }: { specs: PackedProductSpec[]; mater
           <>
             <p className="mb-3 text-sm text-stone-600">Kiek kiekvienos medžiagos sunaudojama <b>1 supakuotam vnt.</b> Pakuojant kiekiai paskaičiuojami automatiškai (norma × vnt.).</p>
             <table className="w-full text-sm">
-              <thead><tr className="bg-[#f3e9da]">
+              <thead><tr className="bg-[#F1EEE8]">
                 <th className="w-8" /><th className="px-2 py-2 text-left font-semibold">Pakavimo medžiaga</th>
                 <th className="w-48 px-2 py-2 text-center font-semibold">Norma 1 vnt.</th><th className="w-12" />
               </tr></thead>

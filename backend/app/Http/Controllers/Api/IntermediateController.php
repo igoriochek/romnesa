@@ -114,6 +114,82 @@ class IntermediateController extends Controller
     }
 
     /** Tarpiniai sandėliai (pasirinktas arba visi pažymėti). */
+    /**
+     * Pristatymo planas (BLS aprašas: pardavimų vadovė stebi BLS programos likučius ir pagal juos nustato,
+     * kiek ir kokios produkcijos reikia kitam išvežimui; pristatoma 2 k./sav.).
+     * Likutis BLS = paskutinė patikra iš BLS programos (jei yra), kitaip – apskaičiuotas (išvežta − paskirstyta).
+     * Siūloma išvežti = norimas likutis − likutis BLS (ne mažiau 0); vnt. – pagal vieneto svorį.
+     */
+    public function plan(Request $request)
+    {
+        $shopIds = $this->shops($request);
+        $calc = collect($this->balance($request))->keyBy(fn ($r) => $r['shop_id'].'-'.$r['packed_product_id']);
+        $targets = \App\Models\BlsTarget::whereIn('shop_id', $shopIds)->get()->keyBy(fn ($t) => $t->shop_id.'-'.$t->packed_product_id);
+        $checks = \App\Models\BlsStockCheck::whereIn('shop_id', $shopIds)->orderByDesc('check_date')->orderByDesc('id')->get()
+            ->unique(fn ($c) => $c->shop_id.'-'.$c->packed_product_id)->keyBy(fn ($c) => $c->shop_id.'-'.$c->packed_product_id);
+        $keys = $calc->keys()->merge($targets->keys())->merge($checks->keys())->unique();
+        $pp = \App\Models\PackedProduct::all()->keyBy('id');
+        $shops = Shop::whereIn('id', $shopIds)->pluck('name', 'id');
+
+        return $keys->map(function ($k) use ($calc, $targets, $checks, $pp, $shops) {
+            [$shop, $prod] = array_map('intval', explode('-', $k));
+            $c = $calc[$k] ?? null;
+            $chk = $checks[$k] ?? null;
+            $t = $targets[$k] ?? null;
+            $calcKg = $c['balance_kg'] ?? 0.0;
+            $now = $chk && $chk->qty_kg !== null ? (float) $chk->qty_kg : $calcKg;
+            $need = $t ? max(0, round($t->target_kg - $now, 3)) : null;
+            $unitKg = $pp[$prod]?->unitKg();
+
+            return [
+                'shop_id' => $shop, 'shop' => $shops[$shop] ?? null, 'packed_product_id' => $prod, 'product' => $pp[$prod]?->name,
+                'calc_kg' => round($calcKg, 3), 'check_date' => $chk?->check_date?->toDateString(), 'check_kg' => $chk?->qty_kg,
+                'check_units' => $chk?->qty_units, 'diff_kg' => $chk && $chk->qty_kg !== null ? round($calcKg - (float) $chk->qty_kg, 3) : null,
+                'target_kg' => $t?->target_kg, 'suggest_kg' => $need, 'suggest_units' => $need !== null && $unitKg ? (int) ceil($need / $unitKg) : null,
+                'unit_kg' => $unitKg,
+            ];
+        })->sortBy(['shop', 'product'])->values();
+    }
+
+    /** BLS programoje matomi likučiai (patikros data, produktai, kg). */
+    public function storeCheck(Request $request)
+    {
+        $d = $request->validate([
+            'check_date' => 'required|date|before_or_equal:'.today('Europe/Vilnius')->toDateString(),
+            'shop_id' => 'required|exists:shops,id',
+            'rows' => 'required|array|min:1|max:500',
+            'rows.*.packed_product_id' => 'required|exists:packed_products,id',
+            'rows.*.qty_kg' => 'nullable|numeric|min:0|max:1000000',
+            'rows.*.qty_units' => 'nullable|integer|min:0|max:1000000',
+        ]);
+        abort_unless(Shop::whereKey($d['shop_id'])->where('is_intermediate', true)->exists(), 422, 'Pasirinkite tarpinį sandėlį.');
+        $n = 0;
+        foreach ($d['rows'] as $r) {
+            if (($r['qty_kg'] ?? null) === null && ($r['qty_units'] ?? null) === null) {
+                continue;
+            }
+            \App\Models\BlsStockCheck::updateOrCreate(
+                ['check_date' => $d['check_date'], 'shop_id' => $d['shop_id'], 'packed_product_id' => $r['packed_product_id']],
+                ['qty_kg' => $r['qty_kg'] ?? null, 'qty_units' => $r['qty_units'] ?? null, 'created_by_id' => $request->user()?->id]);
+            $n++;
+        }
+
+        return ['saved' => $n];
+    }
+
+    /** Norimas likutis BLS po pristatymo (tuščias – pašalinamas). */
+    public function saveTarget(Request $request)
+    {
+        $d = $request->validate(['shop_id' => 'required|exists:shops,id', 'packed_product_id' => 'required|exists:packed_products,id', 'target_kg' => 'nullable|numeric|min:0|max:1000000']);
+        if (($d['target_kg'] ?? null) === null) {
+            \App\Models\BlsTarget::where('shop_id', $d['shop_id'])->where('packed_product_id', $d['packed_product_id'])->delete();
+
+            return response()->noContent();
+        }
+
+        return \App\Models\BlsTarget::updateOrCreate(['shop_id' => $d['shop_id'], 'packed_product_id' => $d['packed_product_id']], ['target_kg' => $d['target_kg']]);
+    }
+
     private function shops(Request $request): array
     {
         $q = Shop::where('is_intermediate', true);

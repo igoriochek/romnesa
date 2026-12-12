@@ -12,6 +12,8 @@ const TYPES: Record<ProductMovement['movement_type'], string> = {
   move: 'Vidinis judėjimas',
   ship_out: 'Išvežimas į parduotuvę',
   repack: 'Perpakavimas (išimta)',
+  employee_sale: 'Pardavimas darbuotojui',
+  restaurant: 'Restorano pardavimai',
 }
 
 const TYPE_TONE: Record<string, 'green' | 'amber' | 'stone'> = {
@@ -79,9 +81,12 @@ export default function MovementsPage() {
     m.movement_type === 'pack_in' ? m.warehouse_to?.name
       : m.movement_type === 'move' ? `${m.warehouse_from?.name} → ${m.warehouse_to?.name}`
       : m.movement_type === 'repack' ? `${m.warehouse_from?.name} → perpakuota`
+      : m.movement_type === 'employee_sale' ? `${m.warehouse_from?.name} → darbuotojui`
+      : m.movement_type === 'restaurant' ? `${m.warehouse_from?.name} → restoranui`
       : `${m.warehouse_from?.name} → ${m.shop?.name}`
 
   const set = (k: string, v: string) => setF({ ...f, [k]: v })
+  const toBls = f.movement_type === 'ship_out' && !!shops.find((s) => String(s.id) === f.shop_id)?.is_intermediate
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_320px] print-grid-1">
@@ -126,7 +131,7 @@ export default function MovementsPage() {
           <Field label="Data"><input type="date" className={inputCls} value={f.movement_date} onChange={(e) => set('movement_date', e.target.value)} required /></Field>
           <Field label="Tipas">
             <select className={inputCls} value={f.movement_type} onChange={(e) => set('movement_type', e.target.value)}>
-              {Object.entries(TYPES).filter(([k]) => k !== 'repack').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {Object.entries(TYPES).filter(([k]) => !['repack', 'employee_sale', 'restaurant'].includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </Field>
           <Field label="Fasavimo rūšis">
@@ -169,7 +174,8 @@ export default function MovementsPage() {
               </select>
             </Field>
           )}
-          <Field label="Dok. Nr."><input className={inputCls} value={f.document_number} onChange={(e) => set('document_number', e.target.value)} /></Field>
+          <Field label={toBls ? 'Krovinio važtaraščio Nr.' : 'Dok. Nr.'} required={toBls}><input className={inputCls} value={f.document_number} onChange={(e) => set('document_number', e.target.value)} required={toBls} /></Field>
+          {toBls && <p className="text-xs text-stone-500">Išvežant į BLS likutis „Romnesos“ sandėlyje sumažinamas vieną kartą – išrašius krovinio važtaraštį. Paskirstymas parduotuvėms žemiau mažina tik BLS likutį.</p>}
           <button className={btnCls} disabled={busy}>{busy ? 'Saugoma…' : 'Registruoti'}</button>
           <Err msg={err} />
         </form>

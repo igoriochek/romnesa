@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   createBatch, deleteBatchReallocate, deleteRecord, getBatch, getBatches, getRawMaterials, getWarehouses, toggleLock, updateBatch, errText,
-  OUTFLOW_TYPES, WRITEOFF_REASONS, type MaterialBatch, type RawMaterial, type Warehouse,
+  AUTO_OUTFLOW_TYPES, OUTFLOW_TYPES, WRITEOFF_REASONS, type MaterialBatch, type RawMaterial, type Warehouse,
 } from '../api'
 import {
   Badge, Card, Err, Field, Icon, IconBtn, InfoRows, Table, fmtDate, fmtEur, fmtKg, fmtUnitEur,
@@ -12,7 +12,6 @@ import { printElement } from '../print'
 const thCls = 'border-r border-stone-200 px-2 py-1.5 text-center font-semibold last:border-r-0'
 const tdNum = 'px-2 py-1 text-right tabular-nums'
 
-const EGG_KG = 0.06 // vieno kiaušinio masė, kg
 
 /** Kainos laukelis lentelėje: išsaugoma paspaudus Enter arba palikus laukelį. */
 function PriceInput({ onSave }: { onSave: (value: string) => Promise<void> }) {
@@ -69,7 +68,7 @@ function BatchUsageDetail({ batch }: { batch: MaterialBatch }) {
     })),
     ...(batch.outflows ?? []).map((o) => ({
       key: `o${o.id}`, date: o.outflow_date, qty: Number(o.qty_kg),
-      kind: OUTFLOW_TYPES[o.outflow_type] ?? o.outflow_type, production: '—',
+      kind: (OUTFLOW_TYPES as Record<string, string>)[o.outflow_type] ?? AUTO_OUTFLOW_TYPES[o.outflow_type] ?? o.outflow_type, production: '—',
       product: o.outflow_type !== 'writeoff'
         ? (o.destination ?? '—')
         : (o.reason ? WRITEOFF_REASONS[o.reason] : (o.destination ?? '—')),
@@ -187,7 +186,7 @@ function BatchLabel({ b }: { b: MaterialBatch }) {
 const emptyForm = () => ({
   received_date: todayIso(),
   raw_material_id: '', warehouse_id: '', batch_number: '', qty_received_kg: '', unit_cost_eur: '',
-  supplier: '', invoice_number: '', expiry_date: '', notes: '',
+  supplier: '', invoice_number: '', expiry_date: '', notes: '', weighed_mass_kg: '',
 })
 type FormState = ReturnType<typeof emptyForm>
 
@@ -197,6 +196,7 @@ const toForm = (b: MaterialBatch): FormState => ({
   warehouse_id: b.warehouse_id == null ? '' : String(b.warehouse_id),
   batch_number: b.batch_number,
   qty_received_kg: String(Number(b.qty_received_kg)),
+  weighed_mass_kg: b.weighed_mass_kg == null ? '' : String(Number(b.weighed_mass_kg)),
   unit_cost_eur: b.unit_cost_eur == null ? '' : String(Number(b.unit_cost_eur)),
   supplier: b.supplier ?? '',
   invoice_number: b.invoice_number ?? '',
@@ -222,7 +222,6 @@ export default function BatchesPage() {
   const printRef = useRef<HTMLDivElement>(null)
   const [q, setQ] = useState({ text: '', material: '', warehouse: '', status: '', onlyBalance: false, noPrice: false })
   const [sumInput, setSumInput] = useState<string | null>(null) // „Suma, €" įvedama ranka -> kaina = suma / kiekis
-  const [eggs, setEggs] = useState({ units: '', unitPrice: '' })  // kiaušiniai: vnt. -> kg (0,06 kg/vnt.)
 
   const load = () => getBatches().then((r) => setRows(r.data.data)).catch(() => setErr('Nepavyko užkrauti'))
 
@@ -266,18 +265,14 @@ export default function BatchesPage() {
 
   // Bendra vertė apskaičiuojama automatiškai: kiekis × kaina už 1 kg
   const totalValue = f.qty_received_kg !== '' && f.unit_cost_eur !== '' ? +f.qty_received_kg * +f.unit_cost_eur : null
-  const isEggs = materials.find((m) => String(m.id) === f.raw_material_id)?.name === 'Kiaušiniai'
+  // žaliavos matas (sveiki kiaušiniai – vnt.); kiaušinių masė (kg) gaunama per „Kiaušiniai → mušimas“.
+  // Sveikų kiaušinių siunta pasveriama (Romnesa: vnt. × 0,056 kg, svoris tikslinamas kiekvienai siuntai).
+  const selMaterial = materials.find((m) => String(m.id) === f.raw_material_id)
+  const unit = selMaterial?.unit || 'kg'
+  const isEggMass = selMaterial?.name === 'Kiaušiniai'
+  const isWholeEgg = selMaterial?.name === 'Kiaušiniai (sveiki)'
+  const eggG = isWholeEgg && +f.qty_received_kg > 0 ? (f.weighed_mass_kg !== '' ? (+f.weighed_mass_kg / +f.qty_received_kg) * 1000 : 56) : null
   const round4 = (n: number) => String(Math.round(n * 10000) / 10000)
-  // Kiaušiniai iš tiekėjo - vienetais: kg = vnt. × 0,06; €/kg = €/vnt. ÷ 0,06 (aprašo 2.2 skyrius)
-  const setEggField = (key: 'units' | 'unitPrice', v: string) => {
-    const next = { ...eggs, [key]: v }
-    setEggs(next)
-    setF({
-      ...f,
-      ...(next.units !== '' && { qty_received_kg: String(Math.round(+next.units * EGG_KG * 1000) / 1000) }),
-      ...(next.unitPrice !== '' && { unit_cost_eur: round4(+next.unitPrice / EGG_KG) }),
-    })
-  }
   const unpricedUsed = rows.filter((b) => b.unit_cost_eur == null && Number(b.used_kg ?? 0) > 0).length
 
   /** Greitas kainos įvedimas lentelėje (importuotoms / anksčiau be kainos registruotoms partijoms). */
@@ -294,6 +289,7 @@ export default function BatchesPage() {
       ...f, raw_material_id: +f.raw_material_id, qty_received_kg: +f.qty_received_kg,
       warehouse_id: f.warehouse_id === '' ? null : +f.warehouse_id,
       unit_cost_eur: f.unit_cost_eur === '' ? null : +f.unit_cost_eur,
+      weighed_mass_kg: isWholeEgg && f.weighed_mass_kg !== '' ? +f.weighed_mass_kg : null,
       supplier: f.supplier || null, invoice_number: f.invoice_number || null, notes: f.notes || null,
     }
     try {
@@ -305,15 +301,15 @@ export default function BatchesPage() {
       } else {
         const created = (await createBatch(payload)).data
         setF({ ...f, batch_number: '', qty_received_kg: '', unit_cost_eur: '', invoice_number: '', notes: '' })
-        setEggs({ units: '', unitPrice: '' })
+
         if (withLabel) setPrinting({ batch: created, what: 'label' })
       }
       await load()
     } catch (e2) { setErr(errText(e2)) } finally { setBusy(false) }
   }
 
-  const startEdit = (b: MaterialBatch) => { setEditing(b); setF(toForm(b)); setEggs({ units: '', unitPrice: '' }); setErr(null) }
-  const clearForm = () => { setEditing(null); setF(emptyForm()); setEggs({ units: '', unitPrice: '' }); setErr(null) }
+  const startEdit = (b: MaterialBatch) => { setEditing(b); setF(toForm(b)); setErr(null) }
+  const clearForm = () => { setEditing(null); setF(emptyForm()); setErr(null) }
 
   const doLock = async (b: MaterialBatch) => {
     try { await toggleLock('material-batches', b.id); await load() } catch (e) { setErr(errText(e)) }
@@ -463,8 +459,8 @@ export default function BatchesPage() {
             </Field>
             <Field label="Partijos Nr." required><input className={inputCls} value={f.batch_number} onChange={(e) => setF({ ...f, batch_number: e.target.value })} placeholder="Mil0901" required /></Field>
             <div className="grid grid-cols-3 gap-2">
-              <Field label="Kiekis, kg" required><input type="number" step="0.001" min="0.001" className={inputCls} value={f.qty_received_kg} onChange={(e) => setF({ ...f, qty_received_kg: e.target.value })} required /></Field>
-              <Field label="Kaina, €/kg" required={!editing}><input type="number" step="0.0001" min="0" className={inputCls} value={f.unit_cost_eur} onChange={(e) => setF({ ...f, unit_cost_eur: e.target.value })} required={!editing} /></Field>
+              <Field label={`Kiekis, ${unit}`} required><input type="number" step={unit === 'vnt' ? '1' : '0.001'} min={unit === 'vnt' ? '1' : '0.001'} className={inputCls} value={f.qty_received_kg} onChange={(e) => setF({ ...f, qty_received_kg: e.target.value })} required /></Field>
+              <Field label={`Kaina, €/${unit}`} required={!editing}><input type="number" step="0.0001" min="0" className={inputCls} value={f.unit_cost_eur} onChange={(e) => setF({ ...f, unit_cost_eur: e.target.value })} required={!editing} /></Field>
               <Field label="Suma, €">
                 <input
                   type="text" inputMode="decimal" className={`${inputCls} tabular-nums`}
@@ -479,12 +475,25 @@ export default function BatchesPage() {
                 />
               </Field>
             </div>
-            {isEggs && (
-              <div className="grid grid-cols-2 gap-2 rounded-lg bg-amber-50 p-2">
-                <Field label="Kiaušinių, vnt."><input type="number" step="1" min="0" className={inputCls} value={eggs.units} onChange={(e) => setEggField('units', e.target.value)} /></Field>
-                <Field label="Kaina, €/vnt."><input type="number" step="0.0001" min="0" className={inputCls} value={eggs.unitPrice} onChange={(e) => setEggField('unitPrice', e.target.value)} /></Field>
-                <p className="col-span-2 text-xs text-stone-600">Perskaičiuojama į kg: 1 vnt. = 0,06 kg (kiekis ir €/kg užpildomi automatiškai).</p>
+            {isWholeEgg && (
+              <div className="grid grid-cols-[1fr_auto] items-end gap-3 rounded-lg bg-[var(--paper)] p-2.5 ring-1 ring-[var(--line)]">
+                <Field label="Pasverta siuntos masė, kg">
+                  <input type="number" step="0.001" min="0.001" className={inputCls} value={f.weighed_mass_kg}
+                    placeholder={+f.qty_received_kg > 0 ? `≈ ${fmtKg(+f.qty_received_kg * 0.056)} (× 0,056)` : 'neprivaloma'}
+                    onChange={(e) => setF({ ...f, weighed_mass_kg: e.target.value })} />
+                </Field>
+                <p className="pb-2 text-sm text-stone-600">
+                  1 kiaušinis: <b className="tabular-nums">{eggG == null ? '—' : `${eggG.toFixed(1).replace('.', ',')} g`}</b>
+                  {f.weighed_mass_kg === '' && eggG != null && <span className="block text-xs text-amber-700">nepasverta – 56 g</span>}
+                </p>
+                <p className="col-span-2 text-xs text-stone-500">Pagal šį svorį „Kiaušiniai“ skiltyje skaičiuojama tikėtina masė ir nuokrypis mušant.</p>
               </div>
+            )}
+            {isEggMass && !editing && (
+              <p className="rounded-lg bg-amber-50 p-2 text-xs text-stone-700 ring-1 ring-amber-200">
+                „Kiaušiniai“ (kg) – tai kiaušinių masė gamybai. Iš tiekėjo vienetais gauti kiaušiniai pajamuojami žaliava <b>„Kiaušiniai (sveiki)“</b> (vnt.),
+                o masė gaunama skiltyje <b>Kiaušiniai → Mušimas</b> pagal faktinį svorį. Čia – tik perkama kiaušinių masė kilogramais (pvz. OVOSTAR).
+              </p>
             )}
             <Field label="Galioja iki" required><input type="date" className={inputCls} value={f.expiry_date} onChange={(e) => setF({ ...f, expiry_date: e.target.value })} required /></Field>
             <Field label="Sandėlis">

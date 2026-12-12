@@ -283,7 +283,7 @@ function EntriesView({ workshop, month, workers, ops, products, lweeks, position
             { label: 'Patvirtinta', value: String(lockedCount), cls: 'text-green-700' },
             { label: 'Su įspėjimais', value: String(warnCount), cls: warnCount ? 'text-red-700' : 'text-stone-900' },
           ].map((t) => (
-            <div key={t.label} className="rounded-lg bg-[#fbf7f2] px-4 py-3 ring-1 ring-stone-200">
+            <div key={t.label} className="rounded-lg bg-[#FAF9F7] px-4 py-3 ring-1 ring-stone-200">
               <div className="text-xs font-medium uppercase tracking-wide text-stone-500">{t.label}</div>
               <div className={`mt-1 text-xl font-bold tabular-nums ${t.cls}`}>{t.value}</div>
             </div>
@@ -354,7 +354,7 @@ function EntriesView({ workshop, month, workers, ops, products, lweeks, position
               <div className="overflow-x-auto rounded-lg ring-1 ring-stone-200">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="bg-[#f3e9da] text-stone-800 [&>th]:py-2.5">
+                    <tr className="bg-[#F1EEE8] text-stone-800 [&>th]:py-2.5">
                       <th className="w-12 px-2 py-2 text-center">Nr.</th>
                       <th className="px-2 py-2 text-left">Šakočio rūšis <span className="text-red-600">*</span></th>
                       <th className="w-44 px-2 py-2 text-center">Iškepta, vnt. <span className="text-red-600">*</span></th>
@@ -395,7 +395,7 @@ function EntriesView({ workshop, month, workers, ops, products, lweeks, position
                         </tr>
                       )
                     })}
-                    <tr className="border-t border-stone-200 bg-[#f3e9da]/70 font-semibold">
+                    <tr className="border-t border-stone-200 bg-[#F1EEE8]/70 font-semibold">
                       <td className="px-2 py-2" colSpan={2}>Iš viso:</td>
                       <td className="px-2 py-2 text-right tabular-nums">{tot.pcs}</td>
                       <td className="px-2 py-2 text-right tabular-nums">{tot.qty.toLocaleString('lt-LT', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</td>
@@ -547,7 +547,7 @@ function SummaryView({ workshop, month }: { workshop: Workshop; month: string })
                       <td className="px-2.5 py-1.5 text-right tabular-nums">{fmtEur(o.amount)}</td>
                     </tr>
                   ))}
-                  <tr key={`${r.worker.id}-total`} className="border-t border-stone-200 bg-[#fbf7f2] font-semibold">
+                  <tr key={`${r.worker.id}-total`} className="border-t border-stone-200 bg-[#FAF9F7] font-semibold">
                     <td className="px-2.5 py-1.5" colSpan={2}>
                       Iš viso: {r.worker.name}
                       {r.unapproved > 0 && <span className="ml-2 font-normal text-amber-800">nepatvirtinta {r.unapproved}</span>}

@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { createOutflow, deleteRecord, getBatches, getOutflows, toggleLock, errText, OUTFLOW_TYPES, WRITEOFF_REASONS, type MaterialBatch, type MaterialOutflow, type OutflowType, type WriteoffReason } from '../api'
+import { AUTO_OUTFLOW_TYPES, createOutflow, deleteRecord, getBatches, getOutflows, toggleLock, errText, OUTFLOW_TYPES, WRITEOFF_REASONS, type MaterialBatch, type MaterialOutflow, type OutflowType, type WriteoffReason } from '../api'
 import { Badge, Card, Err, Field, Table, btnCls, fmtDate, fmtEur, fmtKg, inputCls, todayIso } from '../ui'
 
-const TYPE_TONE: Record<OutflowType, 'red' | 'blue' | 'green'> = { writeoff: 'red', transfer: 'blue', kitchen: 'green' }
+const TYPE_TONE: Record<string, 'red' | 'blue' | 'green' | 'amber'> = { writeoff: 'red', transfer: 'blue', kitchen: 'green', egg_breaking: 'amber', employee_sale: 'amber' }
 const DEST_LABEL: Record<OutflowType, string> = { writeoff: 'Paaiškinimas', transfer: 'Kam (cehas)', kitchen: 'Kam (virtuvė)' }
 
 // Perduoti / nurašyti galima tik iš neužrakintos partijos su likučiu (nebegaliojančią - nurašyti)
@@ -56,7 +56,7 @@ export default function OutflowsPage() {
           cols={[
             { header: 'Data', render: (o) => fmtDate(o.outflow_date) },
             { header: 'Tipas', render: (o) => (
-                <Badge tone={TYPE_TONE[o.outflow_type] ?? 'stone'}>{OUTFLOW_TYPES[o.outflow_type] ?? o.outflow_type}</Badge>
+                <Badge tone={TYPE_TONE[o.outflow_type] ?? 'stone'}>{(OUTFLOW_TYPES as Record<string, string>)[o.outflow_type] ?? AUTO_OUTFLOW_TYPES[o.outflow_type] ?? o.outflow_type}</Badge>
               ) },
             { header: 'Partija', render: (o) => o.material_batch?.batch_number },
             { header: 'Žaliava', render: (o) => o.material_batch?.raw_material?.name },

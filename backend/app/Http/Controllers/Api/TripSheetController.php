@@ -32,6 +32,7 @@ class TripSheetController extends Controller
             'plate'            => ['required', 'string', 'max:20', Rule::unique('vehicles', 'plate')->ignore($id)],
             'fuel_type'        => 'required|string|max:20',
             'fuel_norm_l100'   => 'required|numeric|min:0|max:100',
+            'fuel_norm_winter_l100' => 'nullable|numeric|min:0|max:100',
             'initial_odometer' => 'required|integer|min:0|max:9999999',
             'initial_fuel_l'   => 'required|numeric|min:0|max:9999',
             'default_driver'   => 'nullable|string|max:100',
@@ -95,6 +96,18 @@ class TripSheetController extends Controller
             ->first();
     }
 
+    /** Žiemos laikotarpis kuro normoms: gruodžio 1 d. – vasario pabaiga. */
+    public static function isWinter(string $date): bool
+    {
+        return in_array((int) substr($date, 5, 2), [12, 1, 2], true);
+    }
+
+    /** Automobilio kuro norma pagal sezoną (žiemos – jei nurodyta). */
+    public static function seasonNorm(Vehicle $v, string $date): float
+    {
+        return self::isWinter($date) && $v->fuel_norm_winter_l100 !== null ? (float) $v->fuel_norm_winter_l100 : (float) $v->fuel_norm_l100;
+    }
+
     /** Siūlomi naujo lapo laukai: spidometras ir kuro likutis iš ankstesnio lapo. */
     public function defaults(Request $request)
     {
@@ -111,7 +124,8 @@ class TripSheetController extends Controller
             'has_previous'   => (bool) $prev,
             'odometer_start' => $prev ? $prev->odometer_end : $v->initial_odometer,
             'fuel_start_l'   => $prev ? $prev->fuel_end_l : $v->initial_fuel_l,
-            'fuel_norm_l100' => $v->fuel_norm_l100,
+            'fuel_norm_l100' => self::seasonNorm($v, $f['date']),
+            'winter'         => self::isWinter($f['date']) && $v->fuel_norm_winter_l100 !== null,
             'driver'         => $prev?->driver ?? $v->default_driver,
         ];
     }

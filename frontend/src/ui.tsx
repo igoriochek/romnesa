@@ -53,10 +53,10 @@ export function Card({ title, children, actions, noPrint, icon, className = '' }
   title: ReactNode; children: ReactNode; actions?: ReactNode; noPrint?: boolean; icon?: IconName; className?: string
 }) {
   return (
-    <section className={`overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-stone-200 ${noPrint ? 'no-print' : ''} ${className}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 bg-[#fbf7f2] px-5 py-3">
-        <h2 className="flex items-center gap-2.5 text-lg font-bold text-stone-900">
-          {icon && <span className="text-amber-800"><Icon name={icon} className="h-6 w-6" /></span>}
+    <section className={`rounded-lg border border-[var(--line)] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${noPrint ? 'no-print' : ''} ${className}`}>
+      <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-[var(--line-soft)] px-4 py-2.5">
+        <h2 className="font-display flex items-center gap-2 text-[17px] font-semibold tracking-[-0.005em] text-[var(--ink)]">
+          {icon && <span className="text-[var(--crust)]/70"><Icon name={icon} className="h-[18px] w-[18px]" /></span>}
           {title}
         </h2>
         {actions}
@@ -82,20 +82,20 @@ export function Table<T extends { id: number | string }>({ cols, rows, empty = '
 }) {
   if (rows.length === 0) return <p className="py-4 text-center text-sm text-stone-400">{empty}</p>
   return (
-    <div className="overflow-x-auto rounded-lg ring-1 ring-stone-200">
+    <div className="overflow-x-auto rounded-md border border-[var(--line)]">
       <table className="w-full text-sm">
         <thead>
-          <tr className="bg-stone-100 text-stone-700">
+          <tr className="bg-[#FAF9F7] text-stone-500">
             {cols.map((c, i) => (
-              <th key={c.header || i} className="border-r border-stone-200 px-2.5 py-2 text-center font-semibold whitespace-nowrap last:border-r-0">{c.header}</th>
+              <th key={c.header || i} className={`border-b border-[var(--line)] px-3 py-2 text-xs font-medium whitespace-nowrap ${c.align === 'right' ? 'text-right' : c.align === 'center' ? 'text-center' : 'text-left'}`}>{c.header}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id} className={`border-t border-stone-200 hover:bg-amber-50/40 ${rowClass?.(r) ?? ''}`}>
+            <tr key={r.id} className={`border-t border-[#F0ECE6] first:border-t-0 hover:bg-[#FBFAF8] ${rowClass?.(r) ?? ''}`}>
               {cols.map((c, i) => (
-                <td key={c.header || i} className={`border-r border-stone-100 px-2.5 py-2 last:border-r-0 ${alignCls(c.align)}`}>{c.render(r)}</td>
+                <td key={c.header || i} className={`px-3 py-2 ${alignCls(c.align)}`}>{c.render(r)}</td>
               ))}
             </tr>
           ))}
@@ -109,26 +109,26 @@ type Tone = 'stone' | 'green' | 'red' | 'amber' | 'blue' | 'yellow'
 
 export function Badge({ children, tone = 'stone' }: { children: ReactNode; tone?: Tone }) {
   const tones: Record<Tone, string> = {
-    stone: 'bg-stone-200/70 text-stone-700',
-    green: 'bg-green-100 text-green-800',
-    red: 'bg-red-100 text-red-700',
-    amber: 'bg-orange-100 text-orange-800',
-    blue: 'bg-sky-100 text-sky-800',
-    yellow: 'bg-amber-200 text-amber-950',
+    stone: 'bg-stone-100 text-stone-700 ring-stone-200',
+    green: 'bg-green-50 text-green-800 ring-green-200',
+    red: 'bg-red-50 text-red-700 ring-red-200',
+    amber: 'bg-orange-50 text-orange-800 ring-orange-200',
+    blue: 'bg-sky-50 text-sky-800 ring-sky-200',
+    yellow: 'bg-amber-50 text-amber-900 ring-amber-200',
   }
-  return <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${tones[tone]}`}>{children}</span>
+  return <span className={`inline-block rounded px-1.5 py-px text-xs font-medium whitespace-nowrap ring-1 ring-inset ${tones[tone]}`}>{children}</span>
 }
 
 /** L savaitės kodas - geltonas ženkliukas kaip makete. */
 export const LWeekBadge = ({ code }: { code?: string | null }) => (code ? <Badge tone="yellow">{code}</Badge> : <>—</>)
 
 export const inputCls =
-  'w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm focus:border-amber-700 focus:outline-none focus:ring-1 focus:ring-amber-700 disabled:bg-stone-50'
+  'w-full rounded-md border border-[#D9D3C9] bg-white px-2.5 py-1.5 text-sm text-stone-900 placeholder:text-stone-400 transition-colors hover:border-[#C8C0B3] focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15 disabled:border-[var(--line)] disabled:bg-[#FAF9F7] disabled:text-stone-600'
 
 export function Field({ label, children, required }: { label: string; children: ReactNode; required?: boolean }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-sm font-medium text-stone-700">{label}{required && <span className="text-red-600"> *</span>}</span>
+      <span className="mb-1 block text-[13px] font-medium text-stone-600">{label}{required && <span className="text-red-700"> *</span>}</span>
       {children}
     </label>
   )
@@ -136,7 +136,7 @@ export function Field({ label, children, required }: { label: string; children: 
 
 export function Err({ msg }: { msg: string | null }) {
   if (!msg) return null
-  return <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{msg}</p>
+  return <p role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{msg}</p>
 }
 
 /** Raktas–reikšmė lentelė (Informacija, kortelės). */
@@ -147,7 +147,7 @@ export function InfoRows({ rows }: { rows: [string, ReactNode][] }) {
         {rows.map(([k, v]) => (
           <tr key={k} className="border-b border-stone-100 last:border-0">
             <td className="py-1.5 pr-2 text-stone-700">{k}</td>
-            <td className="w-28 bg-sky-50 px-2 py-1.5 text-right font-semibold tabular-nums">{v}</td>
+            <td className="w-28 px-2 py-1.5 text-right font-semibold tabular-nums text-stone-900">{v}</td>
           </tr>
         ))}
       </tbody>
@@ -158,15 +158,15 @@ export function InfoRows({ rows }: { rows: [string, ReactNode][] }) {
 export function IconBtn({ icon, title, onClick, tone = 'stone' }: { icon: IconName; title: string; onClick: () => void; tone?: 'stone' | 'red' }) {
   return (
     <button type="button" title={title} aria-label={title} onClick={onClick}
-      className={`rounded p-1 ${tone === 'red' ? 'text-red-600 hover:bg-red-50' : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'}`}>
+      className={`rounded p-1 ${tone === 'red' ? 'text-stone-400 hover:bg-red-50 hover:text-red-700' : 'text-stone-500 hover:bg-stone-100 hover:text-stone-900'}`}>
       <Icon name={icon} />
     </button>
   )
 }
 
 /** Mygtukas su išskleidžiamu meniu (viršutinė juosta: Spausdinti / Eksportuoti į PDF / Nustatymai). */
-export function Dropdown({ label, icon, items, disabled }: {
-  label: string; icon: IconName; disabled?: boolean
+export function Dropdown({ label, icon, items, disabled, dark }: {
+  label: string; icon: IconName; disabled?: boolean; dark?: boolean
   items: ({ label: string; icon?: IconName; onClick: () => void } | 'sep')[]
 }) {
   const [open, setOpen] = useState(false)
@@ -183,18 +183,20 @@ export function Dropdown({ label, icon, items, disabled }: {
   return (
     <div ref={ref} className="relative">
       <button type="button" disabled={disabled} onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-stone-800 shadow-sm hover:bg-amber-50 disabled:opacity-60">
-        <Icon name={icon} className={`h-4 w-4 ${icon === 'pdf' ? 'text-red-600' : ''}`} />
+        className={dark
+          ? `flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-[#FAF8F5]/85 ring-1 ring-inset ring-white/15 hover:bg-white/10 hover:text-white disabled:opacity-60 ${open ? 'bg-white/10 text-white' : ''}`
+          : 'flex items-center gap-2 rounded-md border border-[#D9D3C9] bg-white px-3 py-1.5 text-sm font-medium text-stone-800 hover:bg-[#FAF9F7] disabled:opacity-60'}>
+        <Icon name={icon} className="h-4 w-4 opacity-80" />
         {label}
-        <Icon name="chevron" className="h-3.5 w-3.5" />
+        <Icon name="chevron" className="h-3.5 w-3.5 opacity-60" />
       </button>
       {open && (
-        <div className="absolute right-0 z-40 mt-1 min-w-56 rounded-lg bg-white py-1 text-sm text-stone-800 shadow-lg ring-1 ring-stone-200">
+        <div className="absolute right-0 z-40 mt-1.5 min-w-56 rounded-md border border-[var(--line)] bg-white py-1 text-sm text-stone-800 shadow-[0_4px_16px_rgba(28,25,23,0.08)]">
           {items.map((it, i) => it === 'sep'
             ? <div key={i} className="my-1 border-t border-stone-100" />
             : (
               <button key={i} type="button" onClick={() => { setOpen(false); it.onClick() }}
-                className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-1.5 text-left hover:bg-amber-50">
+                className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-1.5 text-left hover:bg-[#F8F7F4]">
                 <Icon name={it.icon ?? 'doc'} className="h-4 w-4 text-stone-500" />
                 {it.label}
               </button>
@@ -207,18 +209,24 @@ export function Dropdown({ label, icon, items, disabled }: {
 
 export const smallBtnCls = 'rounded px-2 py-0.5 text-xs text-stone-600 hover:bg-stone-100'
 export const linkBtnCls = 'rounded px-1.5 py-0.5 text-sm text-stone-700 hover:bg-stone-100'
-export const outlineBtnCls = 'rounded-md border border-amber-800 px-3 py-0.5 text-sm font-medium text-amber-900 hover:bg-amber-50'
+export const outlineBtnCls = 'rounded-md border border-[#D9D3C9] bg-white px-3 py-0.5 text-sm font-medium text-amber-800 hover:bg-[#FAF9F7]'
 
-/** Žalias kontūrinis mygtukas („+ Pridėti …“) kaip naujame dizaine. */
+/** Kontūrinis mygtukas „+ Pridėti …“. */
 export const addBtnCls =
-  'inline-flex items-center gap-1.5 rounded-lg border border-green-700 bg-white px-3 py-1.5 text-sm font-semibold text-green-800 hover:bg-green-50 disabled:opacity-50'
+  'inline-flex items-center gap-1.5 rounded-md border border-[#D9D3C9] bg-white px-3 py-1.5 text-sm font-medium text-green-800 hover:border-green-700/40 hover:bg-green-50/50 disabled:opacity-50'
 
+/** Pagrindinis veiksmas (išsaugoti) – degintas gintaras #B45309. */
 export const btnCls =
-  'rounded-lg bg-amber-800 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-900 disabled:opacity-50'
+  'inline-flex items-center justify-center gap-2 rounded-md bg-amber-700 px-3.5 py-2 text-sm font-medium text-white shadow-[inset_0_-1px_0_rgba(0,0,0,0.15)] hover:bg-amber-800 active:bg-amber-900 disabled:opacity-50'
+/** Patvirtinimas / pajamavimas – prislopinta žalia #15803D. */
 export const greenBtnCls =
-  'inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50'
+  'inline-flex items-center justify-center gap-2 rounded-md bg-green-700 px-3.5 py-2 text-sm font-medium text-white shadow-[inset_0_-1px_0_rgba(0,0,0,0.15)] hover:bg-green-800 active:bg-green-900 disabled:opacity-50'
+/** Antrinis veiksmas – balta su rėmeliu. */
 export const ghostBtnCls =
-  'inline-flex items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50'
+  'inline-flex items-center justify-center gap-2 rounded-md border border-[#D9D3C9] bg-white px-3.5 py-2 text-sm font-medium text-stone-800 hover:border-[#C8C0B3] hover:bg-[#FAF9F7] disabled:opacity-50'
+/** Šalinimas – tik raudonas tekstas, be ryškaus fono. */
+export const dangerBtnCls =
+  'inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50'
 
 export const fmtDate = (iso?: string | null) => (iso ? iso.slice(0, 10) : '—')
 // Šiandienos data vietos laiku (toISOString() duotų UTC - po vidurnakčio LT būtų vakar)

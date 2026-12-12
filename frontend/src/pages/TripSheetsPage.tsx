@@ -99,7 +99,7 @@ function SheetsView({ month, vehicles, drivers, onGoVehicles }: { month: string;
     if (!f.vehicle_id && act.length === 1) setF((x) => ({ ...x, vehicle_id: String(act[0].id) }))
   }, [vehicles]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // pasirinkus automobilį ir datą - spidometras, kuro likutis ir norma iš ankstesnio lapo
+  // pasirinkus automobilį ir datą - spidometras ir kuro likutis iš ankstesnio lapo, norma - iš automobilio pagal sezoną
   useEffect(() => {
     if (!f.vehicle_id || !f.trip_date) { setFuelStart(null); return }
     getTripDefaults({ vehicle_id: +f.vehicle_id, date: f.trip_date, id: f.id || undefined }).then((r) => {
@@ -207,11 +207,11 @@ function SheetsView({ month, vehicles, drivers, onGoVehicles }: { month: string;
             <div className="overflow-x-auto rounded-lg ring-1 ring-stone-200">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-[#f3e9da] text-stone-800 [&>th]:px-3 [&>th]:py-2.5">
+                  <tr className="bg-[#F1EEE8] text-stone-800 [&>th]:px-3 [&>th]:py-2.5">
                     <th className="text-left" colSpan={3}>Spidometro parodymai, km</th>
                     <th className="border-l border-stone-300/60 text-left" colSpan={5}>Kuras, l</th>
                   </tr>
-                  <tr className="bg-[#f8f1e7] text-xs text-stone-700 [&>th]:px-3 [&>th]:py-2">
+                  <tr className="bg-[#FAF8F5] text-xs text-stone-700 [&>th]:px-3 [&>th]:py-2">
                     <th className="text-left">Dienos pradžioje <span className="text-red-600">*</span></th>
                     <th className="text-left">Dienos pabaigoje <span className="text-red-600">*</span></th>
                     <th className="text-right">Nuvažiuota</th>
@@ -277,7 +277,7 @@ function SheetsView({ month, vehicles, drivers, onGoVehicles }: { month: string;
             { label: 'Įpilta, l', value: fmtL(tot.bought) },
             { label: 'Sunaudota pagal normą, l', value: fmtL(tot.used) },
           ].map((t) => (
-            <div key={t.label} className="rounded-lg bg-[#fbf7f2] px-4 py-3 ring-1 ring-stone-200">
+            <div key={t.label} className="rounded-lg bg-[#FAF9F7] px-4 py-3 ring-1 ring-stone-200">
               <div className="text-xs font-medium uppercase tracking-wide text-stone-500">{t.label}</div>
               <div className="mt-1 text-xl font-bold tabular-nums text-stone-900">{t.value}</div>
             </div>
@@ -395,7 +395,7 @@ function BalanceView({ month }: { month: string }) {
         <div className="overflow-x-auto rounded-lg ring-1 ring-stone-200">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-[#f3e9da] text-stone-800 [&>th]:px-3 [&>th]:py-2.5">
+              <tr className="bg-[#F1EEE8] text-stone-800 [&>th]:px-3 [&>th]:py-2.5">
                 <th className="text-left">Automobilis</th>
                 <th className="text-left">Vairuotojai</th>
                 <th className="text-right">Norma, l/100 km</th>
@@ -445,7 +445,7 @@ function BalanceView({ month }: { month: string }) {
 // ================= Automobiliai =================
 
 const emptyVehicle = () => ({
-  id: 0, make: '', plate: '', fuel_type: 'dyzelinas', fuel_norm_l100: '', initial_odometer: '', initial_fuel_l: '',
+  id: 0, make: '', plate: '', fuel_type: 'dyzelinas', fuel_norm_l100: '', fuel_norm_winter_l100: '', initial_odometer: '', initial_fuel_l: '',
   default_driver: '', is_active: true, notes: '',
 })
 
@@ -460,6 +460,7 @@ function VehiclesView({ vehicles, drivers, reload }: { vehicles: Vehicle[]; driv
     try {
       await saveVehicle({
         make: f.make.trim(), plate: f.plate.trim(), fuel_type: f.fuel_type, fuel_norm_l100: +f.fuel_norm_l100,
+        fuel_norm_winter_l100: f.fuel_norm_winter_l100 === '' ? null : +f.fuel_norm_winter_l100,
         initial_odometer: +f.initial_odometer || 0, initial_fuel_l: +f.initial_fuel_l || 0,
         default_driver: f.default_driver.trim() || null, is_active: f.is_active, notes: f.notes.trim() || null,
       }, f.id || undefined)
@@ -470,6 +471,7 @@ function VehiclesView({ vehicles, drivers, reload }: { vehicles: Vehicle[]; driv
 
   const edit = (v: Vehicle) => setF({
     id: v.id, make: v.make, plate: v.plate, fuel_type: v.fuel_type, fuel_norm_l100: String(v.fuel_norm_l100),
+    fuel_norm_winter_l100: v.fuel_norm_winter_l100 == null ? '' : String(v.fuel_norm_winter_l100),
     initial_odometer: String(v.initial_odometer), initial_fuel_l: String(v.initial_fuel_l), default_driver: v.default_driver ?? '',
     is_active: v.is_active, notes: v.notes ?? '',
   })
@@ -488,10 +490,11 @@ function VehiclesView({ vehicles, drivers, reload }: { vehicles: Vehicle[]; driv
           empty="Automobilių dar nėra"
           rowClass={(v) => (v.is_active ? (f.id === v.id ? 'bg-amber-50' : '') : 'text-stone-400')}
           cols={[
-            { header: 'Valst. Nr.', render: (v) => <b>{v.plate}</b> },
+            { header: 'Valst. Nr.', render: (v) => <b className="whitespace-nowrap">{v.plate}</b> },
             { header: 'Markė, modelis', render: (v) => v.make },
             { header: 'Kuras', render: (v) => v.fuel_type },
-            { header: 'Norma, l/100 km', align: 'right', render: (v) => fmtL(v.fuel_norm_l100) },
+            { header: 'Norma vasarą, l/100 km', align: 'right', render: (v) => fmtL(v.fuel_norm_l100) },
+            { header: 'Norma žiemą, l/100 km', align: 'right', render: (v) => (v.fuel_norm_winter_l100 == null ? '—' : fmtL(v.fuel_norm_winter_l100)) },
             { header: 'Pradinis spidometras', align: 'right', render: (v) => fmtKm(v.initial_odometer) },
             { header: 'Pradinis kuro likutis, l', align: 'right', render: (v) => fmtL(v.initial_fuel_l) },
             { header: 'Vairuotojas', render: (v) => v.default_driver ?? '—' },
@@ -518,7 +521,8 @@ function VehiclesView({ vehicles, drivers, reload }: { vehicles: Vehicle[]; driv
                 {!FUEL_TYPES.includes(f.fuel_type) && <option value={f.fuel_type}>{f.fuel_type}</option>}
               </select>
             </Field>
-            <Field label="Kuro norma, l/100 km" required><input type="number" min="0" step="0.01" className={inputCls} value={f.fuel_norm_l100} onChange={(e) => set({ fuel_norm_l100: e.target.value })} required /></Field>
+            <Field label="Kuro norma vasarą, l/100 km" required><input type="number" min="0" step="0.01" className={inputCls} value={f.fuel_norm_l100} onChange={(e) => set({ fuel_norm_l100: e.target.value })} required /></Field>
+            <Field label="Kuro norma žiemą, l/100 km"><input type="number" min="0" step="0.01" className={inputCls} placeholder="kaip vasarą" value={f.fuel_norm_winter_l100} onChange={(e) => set({ fuel_norm_winter_l100: e.target.value })} /></Field>
             <Field label="Spidometras pradedant apskaitą, km"><input type="number" min="0" step="1" className={inputCls} value={f.initial_odometer} onChange={(e) => set({ initial_odometer: e.target.value })} /></Field>
             <Field label="Kuro likutis pradedant apskaitą, l"><input type="number" min="0" step="0.01" className={inputCls} value={f.initial_fuel_l} onChange={(e) => set({ initial_fuel_l: e.target.value })} /></Field>
           </div>
@@ -532,7 +536,7 @@ function VehiclesView({ vehicles, drivers, reload }: { vehicles: Vehicle[]; driv
             <button className={btnCls}>{f.id ? 'Išsaugoti pakeitimus' : 'Pridėti automobilį'}</button>
             {f.id > 0 && <button type="button" className={ghostBtnCls} onClick={() => setF(emptyVehicle())}>Atšaukti</button>}
           </div>
-          <p className="text-xs text-stone-500">Kuro norma kelionės lapui paimama iš automobilio; konkrečiame lape ją galima pakeisti (pvz. žiemos norma).</p>
+          <p className="text-xs text-stone-500">Kuro norma kelionės lapui paimama iš automobilio pagal lapo datą: gruodžio–vasario mėn. – žiemos norma (jei įvesta), kitais mėnesiais – vasaros. Konkrečiame lape normą galima pakeisti. Patvirtinus naujas normas (pvz. kitais metais), jas tiesiog įveskite čia – jos bus taikomos naujiems lapams, o jau išsaugoti lapai lieka su ta norma, pagal kurią buvo užpildyti.</p>
           <Err msg={err} />
         </form>
       </Card>

@@ -9,6 +9,8 @@ class PragmaCompany extends Model
 {
     protected $guarded = ['id'];
 
+    protected $casts = ['is_customer' => 'boolean'];
+
     private const LEGAL = ['UAB', 'AB', 'SIA', 'AS', 'MB', 'VSI', 'II', 'ZUB', 'BV', 'NV', 'GMBH', 'OHG', 'KG', 'OU', 'OY', 'LTD', 'LLC',
         'INC', 'SPZOO', 'SP', 'ZOO', 'SRO', 'SA', 'SAS', 'SRL', 'APS', 'AB', 'IMONE', 'BENDROVE', 'UZDAROJI', 'AKCINE'];
 

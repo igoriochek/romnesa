@@ -134,7 +134,7 @@ export function EditableTable<T extends { id: number }>({ rows, cols, onCreate, 
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="bg-[#f3e9da]">
+          <tr className="bg-[#F1EEE8]">
             <th className="w-8" />
             {cols.map((c) => <th key={c.key} className={`${th} ${c.width ?? ''}`}>{c.label}</th>)}
             <th className={`${th} no-print w-24 text-center`}>Veiksmai</th>

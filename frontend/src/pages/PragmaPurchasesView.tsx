@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { errText, getPragmaPurchases, getSuppliers, saveSupplier, setBatchPrice, type PragmaDoc, type PragmaLine, type PragmaPurchases, type SupplierCode } from '../api'
 import { CompaniesCard, NomNrCard, pragmaItem, unitNorm } from './PragmaSetupCards'
+import { PRAGMA_PURCHASE_CORRESP, PRAGMA_WAREHOUSES } from '../pragmaRef'
 import { Badge, Card, Err, Field, Table, btnCls, fmtEur, inputCls, todayIso } from '../ui'
 
 /**
@@ -52,16 +53,30 @@ const clean = (s: string | null | undefined) => (s ?? '').replace(/[\t\r\n]+/g, 
 // apvalinimas iki centų „pusė į viršų“ (kaip serveryje), atsparus slankiojo kablelio paklaidai
 const r2 = (n: number) => Math.round(n * 100 + 1e-7) / 100
 
-/** Visi dokumento įspėjimai: serverio + mato vieneto neatitikimas su Pragmos preke. */
+/**
+ * Eilutė Pragmos matu: jei matai skiriasi ir įvestas koeficientas – kiekis × koef., kaina ÷ koef.
+ * (suma be PVM nepasikeičia, išskyrus centų apvalinimą).
+ */
+function pragmaQty(l: PragmaLine) {
+  const it = pragmaItem(l.code)
+  if (it && l.factor && unitNorm(it.unit) !== unitNorm(l.unit)) {
+    return { qty: Math.round(l.qty * l.factor * 1000) / 1000, price: l.price == null ? null : Math.round(l.price / l.factor * 10000) / 10000, unit: it.unit, converted: true }
+  }
+  return { qty: l.qty, price: l.price, unit: l.unit, converted: false }
+}
+
+/** Visi dokumento įspėjimai: serverio + mato vieneto neatitikimas su Pragmos preke (be koeficiento). */
 function docWarnings(doc: PragmaDoc): string[] {
   const w = [...doc.warnings]
   for (const l of doc.lines) {
     const it = pragmaItem(l.code)
-    if (it && unitNorm(it.unit) !== unitNorm(l.unit)) w.push(`„${l.name}“: Pragmoje matas „${it.unit}“, sistemoje „${l.unit}“`)
+    if (it && !l.factor && unitNorm(it.unit) !== unitNorm(l.unit)) w.push(`„${l.name}“: Pragmoje matas „${it.unit}“, sistemoje „${l.unit}“ – įveskite koeficientą Nom. Nr. kortelėje`)
   }
   return [...new Set(w)]
 }
-export const CORRESP_OPTIONS = ['Lt-pirkt. prekės trump. skolon', 'val.-pirkt.prekės trump. skolon']
+// visos Pragmos pirkimų standartinės korespondencijos (dažniausios – pirmos)
+const MAIN_CORRESP = ['Lt-pirkt. prekės trump. skolon', 'val.-pirkt.prekės trump. skolon', 'Lt-pirkt. paslaugos trump. skolon']
+export const CORRESP_OPTIONS = [...MAIN_CORRESP, ...PRAGMA_PURCHASE_CORRESP.filter((c) => !MAIN_CORRESP.includes(c))]
 
 /** Pragmos failų turinys (dokumentai ir prekės). */
 function buildFiles(docs: PragmaDoc[], st: Settings) {
@@ -73,13 +88,14 @@ function buildFiles(docs: PragmaDoc[], st: Settings) {
     const id = i + 1
     let net = 0, vat = 0
     for (const l of doc.lines) {
-      const price = l.price ?? 0
-      const lineNet = r2(l.qty * price)
+      const pq = pragmaQty(l)
+      const price = pq.price ?? 0
+      const lineNet = r2(pq.qty * price)
       const lineVat = r2(lineNet * rate / 100)
       net += lineNet; vat += lineVat
       // 1 ID, 2 Nom. Nr., 3 kiekis, 4 kaina be PVM, 5 PVM %, 6 PVM suma, 7 nuolaida, 8 pridėtinės, 9-11 valiuta,
       // 12-15 sąskaitos (tuščia - pagal korespondenciją), 16 PVM kodas (i.SAF), 17 pastaba
-      itemLines.push([id, clean(l.code), num(l.qty, 3), num(price, 4), num(rate, 2), num(lineVat, 2), num(0, 2), num(0, 2),
+      itemLines.push([id, clean(l.code), num(pq.qty, 3), num(price, 4), num(rate, 2), num(lineVat, 2), num(0, 2), num(0, 2),
         num(0, 2), num(0, 2), num(0, 2), '', '', '', '', clean(st.vatCode), clean(`${l.name ?? ''} (${l.batch_number})`)].join('\t'))
     }
     net = r2(net); vat = r2(vat)
@@ -149,8 +165,18 @@ export default function PragmaPurchasesView() {
           <Field label="Mėnuo"><input type="month" className={inputCls} value={month} onChange={(e) => { if (e.target.value) { setMonth(e.target.value); setRange(monthBounds(e.target.value)) } }} /></Field>
           <Field label="Gavimo data nuo"><input type="date" className={inputCls} value={range.from} onChange={(e) => e.target.value && setRange({ ...range, from: e.target.value })} /></Field>
           <Field label="iki"><input type="date" className={inputCls} value={range.to} onChange={(e) => e.target.value && setRange({ ...range, to: e.target.value })} /></Field>
-          <Field label="Sandėlis Pragmoje"><input className={inputCls} maxLength={40} value={st.warehouse} onChange={(e) => set({ warehouse: e.target.value })} /></Field>
-          <Field label="Standartinė korespondencija"><input className={inputCls} maxLength={40} value={st.corresp} onChange={(e) => set({ corresp: e.target.value })} /></Field>
+          <Field label="Sandėlis Pragmoje">
+            <select className={inputCls} value={st.warehouse} onChange={(e) => set({ warehouse: e.target.value })}>
+              {PRAGMA_WAREHOUSES.filter((w) => w.active || w.name === st.warehouse).map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}
+              {!PRAGMA_WAREHOUSES.some((w) => w.name === st.warehouse) && <option value={st.warehouse}>{st.warehouse} (nėra Pragmoje)</option>}
+            </select>
+          </Field>
+          <Field label="Standartinė korespondencija">
+            <select className={inputCls} value={st.corresp} onChange={(e) => set({ corresp: e.target.value })}>
+              {CORRESP_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+              {!CORRESP_OPTIONS.includes(st.corresp) && <option value={st.corresp}>{st.corresp} (nėra Pragmoje)</option>}
+            </select>
+          </Field>
           <div className="grid grid-cols-3 gap-2">
             <Field label="PVM %"><input type="number" min="0" max="100" className={inputCls} value={st.vatRate} onChange={(e) => set({ vatRate: e.target.value })} /></Field>
             <Field label="PVM kodas"><input className={inputCls} maxLength={6} value={st.vatCode} onChange={(e) => set({ vatCode: e.target.value })} /></Field>
@@ -174,7 +200,7 @@ export default function PragmaPurchasesView() {
             { label: 'Su įspėjimais', value: String(docs.length - ready.length), cls: docs.length > ready.length ? 'text-amber-700' : '' },
             { label: 'Suma be PVM, €', value: fmtEur(docs.reduce((t, d) => t + d.net, 0)) },
           ].map((t) => (
-            <div key={t.label} className="rounded-lg bg-[#fbf7f2] px-4 py-3 ring-1 ring-stone-200">
+            <div key={t.label} className="rounded-lg bg-[#FAF9F7] px-4 py-3 ring-1 ring-stone-200">
               <div className="text-xs font-medium uppercase tracking-wide text-stone-500">{t.label}</div>
               <div className={`mt-1 text-xl font-bold tabular-nums ${t.cls || 'text-stone-900'}`}>{t.value}</div>
             </div>
@@ -200,7 +226,9 @@ export default function PragmaPurchasesView() {
               <span className="grid gap-0.5 text-xs">
                 {d.lines.map((l) => (
                   <span key={`${l.kind}${l.batch_id}`}>
-                    <b className={l.code ? '' : 'text-amber-800'}>{l.code ?? '—'}</b> {l.name} · {l.qty.toLocaleString('lt-LT')} {l.unit} × {l.price == null && !l.locked
+                    <b className={l.code ? '' : 'text-amber-800'}>{l.code ?? '—'}</b> {l.name} · {l.qty.toLocaleString('lt-LT')} {l.unit}
+                    {pragmaQty(l).converted && <span className="text-blue-700"> (Pragmai: {pragmaQty(l).qty.toLocaleString('lt-LT')} {pragmaQty(l).unit} × {pragmaQty(l).price?.toLocaleString('lt-LT', { maximumFractionDigits: 4 }) ?? '?'} €)</span>}
+                    {' '}× {l.price == null && !l.locked
                       ? <input className="no-print w-24 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-right text-xs" inputMode="decimal" placeholder={`€/${l.unit}`} title="Įveskite kainą be PVM ir paspauskite Enter" onKeyDown={(e) => { if (e.key === 'Enter') savePrice(l, (e.target as HTMLInputElement).value) }} onBlur={(e) => e.target.value && savePrice(l, e.target.value)} />
                       : l.price == null ? <span className="text-amber-800">kaina?</span> : fmtEur(l.price)}
                   </span>

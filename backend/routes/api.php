@@ -2,6 +2,9 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CrudController;
+use App\Http\Controllers\Api\EggController;
+use App\Http\Controllers\Api\EmployeeSaleController;
+use App\Http\Controllers\Api\RestaurantController;
 use App\Http\Controllers\Api\HistoryController;
 use App\Http\Controllers\Api\IntermediateController;
 use App\Http\Controllers\Api\JournalController;
@@ -12,6 +15,7 @@ use App\Http\Controllers\Api\PackagingController;
 use App\Http\Controllers\Api\ProductionController;
 use App\Http\Controllers\Api\PayrollController;
 use App\Http\Controllers\Api\PragmaController;
+use App\Http\Controllers\Api\PurchaseInvoiceController;
 use App\Http\Controllers\Api\RecipeAdjustmentController;
 use App\Http\Controllers\Api\RecipeController;
 use App\Http\Controllers\Api\ReportController;
@@ -163,6 +167,38 @@ Route::get('intermediate/distributions', [IntermediateController::class, 'index'
 Route::post('intermediate/distributions', [IntermediateController::class, 'store']);
 Route::post('intermediate/distributions/{id}/lock', [IntermediateController::class, 'lock']);
 Route::delete('intermediate/distributions/{id}', [IntermediateController::class, 'destroy']);
+Route::get('intermediate/plan', [IntermediateController::class, 'plan']);
+Route::post('intermediate/checks', [IntermediateController::class, 'storeCheck']);
+Route::post('intermediate/targets', [IntermediateController::class, 'saveTarget']);
+
+// ---- Kiaušinių apskaita (mušimas: vnt. -> masė kg) ----
+Route::get('eggs/stock', [EggController::class, 'stock']);
+Route::get('eggs/breakings', [EggController::class, 'index']);
+Route::post('eggs/breakings', [EggController::class, 'store']);
+Route::post('eggs/breakings/{id}/lock', [EggController::class, 'lock'])->whereNumber('id');
+Route::delete('eggs/breakings/{id}', [EggController::class, 'destroy'])->whereNumber('id');
+
+// ---- Darbuotojų pirkimai (prekių išdavimo kvitai) ----
+Route::get('employee-receipts', [EmployeeSaleController::class, 'index']);
+Route::get('employee-receipts/catalog', [EmployeeSaleController::class, 'catalog']);
+Route::get('employee-receipts/summary', [EmployeeSaleController::class, 'summary']);
+Route::post('employee-receipts', [EmployeeSaleController::class, 'store']);
+Route::post('employee-receipts/lock-period', [EmployeeSaleController::class, 'lockPeriod']);
+Route::post('employee-receipts/{id}/annul', [EmployeeSaleController::class, 'annul'])->whereNumber('id');
+Route::post('employee-receipts/{id}/paid', [EmployeeSaleController::class, 'markPaid'])->whereNumber('id');
+Route::post('employee-receipts/{id}/lock', [EmployeeSaleController::class, 'lock'])->whereNumber('id');
+Route::get('employee-prices', [EmployeeSaleController::class, 'prices']);
+Route::post('employee-prices', [EmployeeSaleController::class, 'savePrice']);
+
+// ---- Restorano pardavimai („Presta“ -> išdavimas iš gamybos) ----
+Route::get('restaurant', [RestaurantController::class, 'index']);
+Route::get('restaurant/products', [RestaurantController::class, 'products']);
+Route::post('restaurant/import', [RestaurantController::class, 'import']);
+Route::post('restaurant/lines/{id}', [RestaurantController::class, 'mapLine'])->whereNumber('id');
+Route::get('restaurant/{period}', [RestaurantController::class, 'show'])->where('period', '\d{4}-\d{2}');
+Route::post('restaurant/{period}/post', [RestaurantController::class, 'post'])->where('period', '\d{4}-\d{2}');
+Route::post('restaurant/{period}/unpost', [RestaurantController::class, 'unpost'])->where('period', '\d{4}-\d{2}');
+Route::delete('restaurant/{period}', [RestaurantController::class, 'destroy'])->where('period', '\d{4}-\d{2}');
 
 // ---- Eksportas į „Pragma 3.2“ ----
 Route::get('pragma/purchases', [PragmaController::class, 'purchases']);
@@ -171,9 +207,25 @@ Route::put('pragma/suppliers', [PragmaController::class, 'saveSupplier']);
 Route::get('pragma/companies', [PragmaController::class, 'companiesInfo']);
 Route::post('pragma/companies/import', [PragmaController::class, 'importCompanies'])->middleware('throttle:60,1,pragma-import');
 Route::post('pragma/companies/match', [PragmaController::class, 'matchCompanies']);
+Route::get('pragma/companies/search', [PragmaController::class, 'searchCompanies']);
+Route::get('pragma/products', [PragmaController::class, 'products']);
+Route::post('pragma/products/import', [PragmaController::class, 'importProducts'])->middleware('throttle:30,1,pragma-products');
 Route::put('pragma/price', [PragmaController::class, 'setPrice']);
 
 // ---- Maisto saugos (RVASVT) žurnalai ----
+// ---- Pirkimo sąskaitos (skenavimas, atpažinimas, patvirtinimas -> partijos) ----
+Route::get('purchase-invoices', [PurchaseInvoiceController::class, 'index']);
+Route::get('purchase-invoices/summary', [PurchaseInvoiceController::class, 'summary']);
+Route::get('purchase-invoices/supplier', [PurchaseInvoiceController::class, 'supplierLookup']);
+Route::post('purchase-invoices', [PurchaseInvoiceController::class, 'store'])->middleware('throttle:60,1');
+Route::get('purchase-invoices/{id}', [PurchaseInvoiceController::class, 'show'])->whereNumber('id');
+Route::post('purchase-invoices/{id}', [PurchaseInvoiceController::class, 'update'])->whereNumber('id')->middleware('throttle:120,1');
+Route::get('purchase-invoices/{id}/file', [PurchaseInvoiceController::class, 'file'])->whereNumber('id');
+Route::post('purchase-invoices/{id}/confirm', [PurchaseInvoiceController::class, 'confirm'])->whereNumber('id');
+Route::post('purchase-invoices/{id}/unconfirm', [PurchaseInvoiceController::class, 'unconfirm'])->whereNumber('id');
+Route::post('purchase-invoices/{id}/lock', [PurchaseInvoiceController::class, 'lock'])->whereNumber('id');
+Route::delete('purchase-invoices/{id}', [PurchaseInvoiceController::class, 'destroy'])->whereNumber('id');
+
 Route::get('journals', [JournalController::class, 'index']);
 Route::put('journals/{id}', [JournalController::class, 'update']);
 Route::post('journals/{id}/items', [JournalController::class, 'storeItem']);

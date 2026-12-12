@@ -1,5 +1,90 @@
 @import 'tailwindcss';
 
+/* ================================================================
+ * Tema „Kepyklos knyga“ (bakery ledger):
+ * espresso antraštė su šakočio „šakų“ juostele, popieriaus fonas su
+ * apskaitos knygos linijomis, Fraunces antraštėms, IBM Plex duomenims.
+ * ================================================================ */
+@theme {
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, 'Segoe UI', sans-serif;
+  --font-display: 'Fraunces Variable', 'Fraunces', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+}
+:root {
+  --espresso: #24150D;
+  --espresso-2: #33200F;
+  --crust: #8A4B16;      /* šakočio pluta */
+  --amber: #D97706;      /* aktyvi būsena */
+  --honey: #F0B85A;
+  --paper: #F6F2EA;
+  --paper-2: #EFE8DC;
+  --ink: #1E1611;
+  --line: #E3DACB;
+  --line-soft: #EEE8DD;
+  --ok: #15803D;
+  --bad: #B91C1C;
+}
+
+html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+body {
+  color: var(--ink);
+  background-color: var(--paper);
+  /* šiltas švytėjimas viršuje + vos matomos apskaitos knygos linijos */
+  background-image:
+    radial-gradient(1200px 380px at 12% -120px, rgba(240, 184, 90, 0.16), transparent 70%),
+    radial-gradient(900px 300px at 100% 0, rgba(138, 75, 22, 0.07), transparent 70%),
+    repeating-linear-gradient(0deg, transparent 0 31px, rgba(138, 75, 22, 0.035) 31px 32px);
+  background-attachment: fixed;
+}
+.font-display { font-family: var(--font-display); font-optical-sizing: auto; font-variation-settings: 'SOFT' 50; }
+.font-mono { font-family: var(--font-mono); }
+
+/* Apskaitai: skaičiai, sumos ir datos lygiuojasi stulpeliais */
+table, input, select, textarea, .tabular-nums, time { font-variant-numeric: tabular-nums; }
+input[inputmode='decimal'], input[type='number'] { text-align: right; }
+::selection { background: #F8DDB0; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+
+/* Antraštė: espresso su švelnia tekstūra */
+.app-header {
+  background-color: var(--espresso);
+  background-image:
+    radial-gradient(600px 160px at 18% 0, rgba(240, 184, 90, 0.10), transparent 70%),
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.018) 0 2px, transparent 2px 7px);
+}
+/* Šakočio „šakos“ – dantyta juostelė po antrašte */
+.sakotis-edge {
+  height: 7px;
+  background:
+    linear-gradient(135deg, var(--espresso) 33%, transparent 33%) 0 0 / 14px 7px repeat-x,
+    linear-gradient(225deg, var(--espresso) 33%, transparent 33%) 0 0 / 14px 7px repeat-x,
+    linear-gradient(90deg, var(--crust), var(--amber) 40%, var(--honey) 60%, var(--crust));
+}
+
+/* Išskleidžiamas meniu */
+@keyframes menu-in { from { opacity: 0; transform: translateY(-6px) scale(0.985); } to { opacity: 1; transform: none; } }
+.menu-panel { animation: menu-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: top left; }
+
+/* Puslapio įkėlimas: turinys atsiranda pakopomis */
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.page-enter > * { animation: rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.page-enter > *:nth-child(1) { animation-delay: 0ms; }
+.page-enter > *:nth-child(2) { animation-delay: 60ms; }
+.page-enter > *:nth-child(3) { animation-delay: 120ms; }
+.page-enter > *:nth-child(4) { animation-delay: 180ms; }
+.page-enter > *:nth-child(n+5) { animation-delay: 240ms; }
+.stagger > * { animation: rise 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.stagger > *:nth-child(2) { animation-delay: 40ms; }
+.stagger > *:nth-child(3) { animation-delay: 80ms; }
+.stagger > *:nth-child(4) { animation-delay: 120ms; }
+.stagger > *:nth-child(5) { animation-delay: 160ms; }
+.stagger > *:nth-child(n+6) { animation-delay: 200ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
+}
+
 /*
  * Spausdinimas ir PDF eksportas (viršutinės juostos „Spausdinti" / „Eksportuoti PDF").
  * .no-print - nespausdinama (navigacija, formos, mygtukai), .print-only - tik dokumente (antraštė).
@@ -9,7 +94,8 @@
 
 @media print {
   @page { size: A4; margin: 12mm; }
-  body { background: white !important; }
+  body { background: white !important; background-image: none !important; }
+  .page-enter > *, .stagger > * { animation: none !important; }
   .no-print, button, nav, header { display: none !important; }
   .print-only { display: block; }
   main { max-width: none !important; padding: 0 !important; }
@@ -21,6 +107,7 @@
 }
 
 .pdf-export { background: white; padding: 16px; }
+.pdf-export .page-enter > *, .pdf-export .stagger > * { animation: none !important; }
 .pdf-export .no-print, .pdf-export button { display: none !important; }
 .pdf-export .print-only { display: block; }
 .pdf-export .overflow-x-auto { overflow: visible !important; }

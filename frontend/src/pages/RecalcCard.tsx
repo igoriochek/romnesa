@@ -85,7 +85,7 @@ export default function RecalcCard({ products, onDone }: { products: ProductionP
                 {res.no_recipe.length > 0 && ` · be galiojančios receptūros (nekeista): ${res.no_recipe.map((id) => `#${id}`).join(', ')}`}
               </p>
               <table className="w-full text-sm">
-                <thead><tr className="bg-[#f3e9da]"><th className="px-3 py-1.5 text-left">Žaliava</th><th className="px-3 py-1.5 text-right">TRŪKSTA prieš, kg</th><th className="px-3 py-1.5 text-right">TRŪKSTA po, kg</th></tr></thead>
+                <thead><tr className="bg-[#F1EEE8]"><th className="px-3 py-1.5 text-left">Žaliava</th><th className="px-3 py-1.5 text-right">TRŪKSTA prieš, kg</th><th className="px-3 py-1.5 text-right">TRŪKSTA po, kg</th></tr></thead>
                 <tbody>
                   {names.map((n) => (
                     <tr key={n} className="border-t border-stone-100">

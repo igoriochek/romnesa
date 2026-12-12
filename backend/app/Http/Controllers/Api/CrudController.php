@@ -30,18 +30,19 @@ class CrudController extends Controller
 
     // Minimalios validacijos taisyklės (privalomi laukai)
     private const RULES = [
-        'raw-materials'       => ['name' => 'required|string|max:100', 'code' => 'nullable|string|max:20', 'pragma_code' => 'nullable|string|max:17', 'requires_batch' => 'boolean'],
+        'raw-materials'       => ['name' => 'required|string|max:100', 'code' => 'nullable|string|max:20', 'pragma_code' => 'nullable|string|max:17', 'pragma_factor' => 'nullable|numeric|gt:0|max:100000', 'requires_batch' => 'boolean'],
         'production-products' => ['name' => 'required|string|max:100'],
         'packed-products'     => [
             'name' => 'required|string|max:100',
             'production_product_id' => 'required|exists:production_products,id',
             'weight_from_kg' => 'nullable|numeric|min:0|max:999',
             'weight_to_kg' => 'nullable|numeric|min:0|max:999',
+            'pragma_code' => 'nullable|string|max:40',
         ],
-        'warehouses'          => ['name' => 'required|string|max:100'],
+        'warehouses'          => ['name' => 'required|string|max:100', 'pragma_warehouse' => 'nullable|string|max:60'],
         'shops'               => ['name' => 'required|string|max:100', 'is_intermediate' => 'boolean'],
         'l-weeks'             => ['code' => 'required|string|max:10', 'week_number' => 'required|integer', 'year' => 'required|integer'],
-        'packaging-materials' => ['code' => 'nullable|string|max:20', 'name' => 'required|string|max:100', 'unit' => 'required|in:vnt,m,kg', 'kind' => 'sometimes|required|in:item,box,overlay', 'pack_qty' => 'nullable|numeric|gt:0'],
+        'packaging-materials' => ['code' => 'nullable|string|max:20', 'name' => 'required|string|max:100', 'unit' => 'required|in:vnt,m,kg', 'kind' => 'sometimes|required|in:item,box,overlay', 'pack_qty' => 'nullable|numeric|gt:0', 'pragma_factor' => 'nullable|numeric|gt:0|max:100000'],
     ];
 
     private function model(Request $request): string

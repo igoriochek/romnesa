@@ -16,6 +16,12 @@ class MaterialOutflow extends Model
         'kitchen'  => 'Perdavimas virtuvei',
     ];
 
+    /** Automatiniai judėjimai (kuriami kitose skiltyse, rankiniu būdu neregistruojami ir netrinami). */
+    public const AUTO_TYPES = [
+        'egg_breaking'  => 'Kiaušinių mušimas',
+        'employee_sale' => 'Pardavimas darbuotojui',
+    ];
+
     /** Nurašymo priežasčių kodai (privaloma nurašymui). */
     public const REASONS = [
         'expired'   => 'Pasibaigęs galiojimas',

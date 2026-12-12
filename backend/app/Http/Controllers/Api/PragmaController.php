@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\MaterialBatch;
 use App\Models\PackagingBatch;
 use App\Models\PragmaCompany;
+use App\Models\PragmaProduct;
 use Illuminate\Support\Facades\DB;
 use App\Models\Supplier;
 use Illuminate\Http\Request;
@@ -45,6 +46,7 @@ class PragmaController extends Controller
                 'item_id' => $b->raw_material_id,
                 'qty' => (float) $b->qty_received_kg,
                 'unit' => 'kg',
+                'factor' => $b->rawMaterial?->pragma_factor,
                 'price' => $b->unit_cost_eur === null ? null : (float) $b->unit_cost_eur,
                 'locked' => (bool) $b->is_locked,
             ]);
@@ -65,6 +67,7 @@ class PragmaController extends Controller
                     'item_id' => $b->packaging_material_id,
                     'qty' => (float) $b->qty_received,
                     'unit' => $b->packagingMaterial?->unit ?? 'vnt',
+                    'factor' => $b->packagingMaterial?->pragma_factor,
                     'price' => $b->unit_cost_eur === null ? null : (float) $b->unit_cost_eur,
                     'locked' => (bool) $b->is_locked,
                 ]));
@@ -197,36 +200,91 @@ class PragmaController extends Controller
         return $this->matchNames(array_values(array_unique(array_filter(array_map('trim', $d['names'])))));
     }
 
-    /** Pragmos įmonių sąrašo įkėlimas (iš Excel naršyklėje), dalimis; pirmoji dalis su replace=1 išvalo seną sąrašą. */
+    /**
+     * Pragmos įmonių sąrašo įkėlimas (iš Excel naršyklėje), dalimis.
+     * replace=1 (pirmoji dalis) išvalo seną sąrašą; merge=1 – papildo: esama įmonė (pagal trumpą pavadinimą) atnaujinama
+     * tik tuščiais laukais (pavadinimas, kodas, PVM kodas, šalis), naujos pridedamos. customers=1 – tai pirkėjų sąrašas.
+     */
     public function importCompanies(Request $request)
     {
         $d = $request->validate([
             'replace' => 'sometimes|boolean',
+            'merge' => 'sometimes|boolean',
+            'customers' => 'sometimes|boolean',
             'rows' => 'required|array|max:2000',
             'rows.*.short_name' => 'required|string|max:100',
             'rows.*.name' => 'nullable|string|max:255',
             'rows.*.company_code' => 'nullable|string|max:60',
+            'rows.*.vat_code' => 'nullable|string|max:60',
+            'rows.*.country' => 'nullable|string|max:4',
         ]);
         $now = now();
-        $data = array_map(fn ($r) => [
-            'short_name' => trim($r['short_name']),
-            'name' => isset($r['name']) ? trim($r['name']) : null,
-            'company_code' => PragmaCompany::cleanCode($r['company_code'] ?? null),
-            'norm_short' => mb_substr(PragmaCompany::norm($r['short_name']), 0, 120),
-            'norm_name' => isset($r['name']) ? mb_substr(PragmaCompany::norm($r['name']), 0, 255) : null,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ], $d['rows']);
-        DB::transaction(function () use ($request, $data) {
+        $customer = $request->boolean('customers');
+        $data = array_map(function ($r) use ($now, $customer) {
+            $name = isset($r['name']) && trim($r['name']) !== '' ? trim($r['name']) : null;
+            $vat = isset($r['vat_code']) ? trim($r['vat_code']) : '';
+
+            return [
+                'short_name' => trim($r['short_name']),
+                'name' => $name,
+                'company_code' => PragmaCompany::cleanCode($r['company_code'] ?? null),
+                // „ND“ ir pan. – ne PVM mokėtojas; saugome kaip pateikta (pastaba)
+                'vat_code' => $vat === '' ? null : mb_substr($vat, 0, 60),
+                'country' => isset($r['country']) && trim($r['country']) !== '' ? mb_strtoupper(trim($r['country'])) : null,
+                'is_customer' => $customer,
+                'norm_short' => mb_substr(PragmaCompany::norm($r['short_name']), 0, 120),
+                'norm_name' => $name !== null ? mb_substr(PragmaCompany::norm($name), 0, 255) : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }, $d['rows']);
+        $added = 0;
+        $updated = 0;
+        DB::transaction(function () use ($request, $data, &$added, &$updated) {
             if ($request->boolean('replace')) {
                 PragmaCompany::query()->delete();
             }
-            foreach (array_chunk($data, 500) as $chunk) {
+            if (! $request->boolean('merge')) {
+                foreach (array_chunk($data, 500) as $chunk) {
+                    PragmaCompany::insert($chunk);
+                }
+                $added = count($data);
+
+                return;
+            }
+            $existing = PragmaCompany::whereIn('short_name', array_column($data, 'short_name'))->get()
+                ->keyBy(fn ($c) => mb_strtoupper(trim($c->short_name)));
+            $new = [];
+            foreach ($data as $r) {
+                $ex = $existing->get(mb_strtoupper($r['short_name']));
+                if (! $ex) {
+                    $new[] = $r;
+                    continue;
+                }
+                $upd = [];
+                foreach (['name', 'company_code', 'vat_code', 'country'] as $f) {
+                    if (($ex->$f === null || $ex->$f === '') && $r[$f] !== null) {
+                        $upd[$f] = $r[$f];
+                    }
+                }
+                if (isset($upd['name'])) {
+                    $upd['norm_name'] = $r['norm_name'];
+                }
+                if ($r['is_customer'] && ! $ex->is_customer) {
+                    $upd['is_customer'] = true;
+                }
+                if ($upd) {
+                    $ex->update($upd);
+                    $updated++;
+                }
+            }
+            foreach (array_chunk($new, 500) as $chunk) {
                 PragmaCompany::insert($chunk);
             }
+            $added = count($new);
         });
 
-        return $this->companiesInfo();
+        return $this->companiesInfo() + ['added' => $added, 'updated' => $updated];
     }
 
     public function companiesInfo()
@@ -234,8 +292,65 @@ class PragmaController extends Controller
         return [
             'total' => PragmaCompany::count(),
             'with_code' => PragmaCompany::whereNotNull('company_code')->count(),
+            'customers' => PragmaCompany::where('is_customer', true)->count(),
             'updated_at' => PragmaCompany::max('updated_at'),
         ];
+    }
+
+    /** Įmonių paieška pagal pavadinimą, įmonės ar PVM kodą (pirkėjų sąrašo peržiūrai). */
+    public function searchCompanies(Request $request)
+    {
+        $d = $request->validate(['q' => 'nullable|string|max:100', 'customers' => 'sometimes|boolean']);
+        $q = trim($d['q'] ?? '');
+        $n = PragmaCompany::norm($q);
+
+        return PragmaCompany::query()
+            ->when($request->boolean('customers'), fn ($w) => $w->where('is_customer', true))
+            ->when($q !== '', fn ($w) => $w->where(function ($w) use ($q, $n) {
+                $w->where('company_code', 'like', $q.'%')->orWhere('vat_code', 'like', '%'.$q.'%');
+                if ($n !== '') {
+                    $w->orWhere('norm_short', 'like', '%'.$n.'%')->orWhere('norm_name', 'like', '%'.$n.'%');
+                }
+            }))
+            ->orderBy('short_name')->limit(100)
+            ->get(['id', 'short_name', 'name', 'company_code', 'vat_code', 'country', 'is_customer']);
+    }
+
+    /** Parduodamų prekių sąrašas (Nom. Nr.) su pakuotų gaminių susiejimu. */
+    public function products()
+    {
+        return [
+            'products' => PragmaProduct::orderBy('group_name')->orderBy('name')->get(),
+            'packed' => \App\Models\PackedProduct::orderBy('sort_order')->orderBy('name')->get(['id', 'name', 'pragma_code', 'is_active']),
+        ];
+    }
+
+    /** Parduodamų prekių sąrašo įkėlimas iš Pragmos ataskaitos (Excel naršyklėje). Esamos prekės atnaujinamos pagal Nom. Nr. */
+    public function importProducts(Request $request)
+    {
+        $d = $request->validate([
+            'period' => 'nullable|string|max:60',
+            'rows' => 'required|array|max:3000',
+            'rows.*.code' => 'required|string|max:40',
+            'rows.*.name' => 'required|string|max:150',
+            'rows.*.group_name' => 'nullable|string|max:100',
+            'rows.*.unit' => 'nullable|in:kg,vnt',
+            'rows.*.qty' => 'nullable|numeric',
+            'rows.*.avg_price_vat' => 'nullable|numeric',
+            'rows.*.sum_vat' => 'nullable|numeric',
+            'rows.*.sum_novat' => 'nullable|numeric',
+        ]);
+        DB::transaction(function () use ($d) {
+            foreach ($d['rows'] as $r) {
+                PragmaProduct::updateOrCreate(['code' => trim($r['code'])], [
+                    'name' => trim($r['name']), 'group_name' => $r['group_name'] ?? null, 'unit' => $r['unit'] ?? null,
+                    'period' => $d['period'] ?? null, 'qty' => $r['qty'] ?? null, 'avg_price_vat' => $r['avg_price_vat'] ?? null,
+                    'sum_vat' => $r['sum_vat'] ?? null, 'sum_novat' => $r['sum_novat'] ?? null,
+                ]);
+            }
+        });
+
+        return $this->products();
     }
 
     /** Gavimo kainos įvedimas iš eksporto lentelės (€/kg arba €/vnt.). Įspajamotos partijos nekeičiamos. */

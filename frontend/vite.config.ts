@@ -20,6 +20,9 @@ function csp(mode: string): Plugin {
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     `connect-src ${connect.join(' ')}`,
+    // PDF sąskaitų peržiūra (blob: rėmelyje) ir OCR / pdf.js darbiniai procesai iš savo serverio
+    "frame-src 'self' blob:",
+    "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -39,5 +42,9 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: '../backend/public/app',
     emptyOutDir: true,
+    rollupOptions: {
+      // .mjs (pdf.js darbinis procesas) -> .js, kad hostingas atiduotų su JavaScript MIME tipu
+      output: { assetFileNames: (a: { names?: string[]; name?: string }) => ((a.names?.[0] ?? a.name ?? '').endsWith('.mjs') ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]') },
+    },
   },
 }))

@@ -8,6 +8,7 @@ import { EditableTable, type EditCol } from '../editable'
 import { Badge, Card, Err, Field, Icon, addBtnCls, btnCls, inputCls, type IconName } from '../ui'
 import RecipesCard from './RecipesCard'
 import { PACKAGING_CATALOG } from '../packagingCatalog'
+import { PRAGMA_WAREHOUSES } from '../pragmaRef'
 
 type Draft = Record<string, string>
 const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')))
@@ -153,8 +154,13 @@ export default function ClassifiersPage() {
           <ClassifierCard<Warehouse>
             resource="warehouses" title="Sandėliai" icon="box" addLabel="Pridėti sandėlį"
             rows={warehouses} setRows={setWarehouses} reload={load}
-            cols={[nameCol('Naujas sandėlis…')]}
-            payload={(d) => ({ name: d.name.trim() })}
+            cols={[
+              nameCol('Naujas sandėlis…'),
+              { key: 'pragma_warehouse', label: 'Sandėlis Pragmoje', width: 'w-52', type: 'select',
+                options: [{ value: '', label: '—' }, ...PRAGMA_WAREHOUSES.filter((w) => w.active).map((w) => ({ value: w.name, label: w.name }))],
+                value: (r) => str(r.pragma_warehouse) },
+            ]}
+            payload={(d) => ({ name: d.name.trim(), pragma_warehouse: d.pragma_warehouse || null })}
           />
 
           <Card title="Fasavimo rūšies parinkimas pagal svorį" icon="tag">

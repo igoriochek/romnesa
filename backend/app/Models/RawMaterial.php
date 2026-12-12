@@ -10,6 +10,7 @@ class RawMaterial extends Model
 
     protected $casts = [
         'requires_batch' => 'boolean',
+        'pragma_factor' => 'float',
         'is_active' => 'boolean',
     ];
 
